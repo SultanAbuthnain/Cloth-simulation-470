@@ -15,6 +15,7 @@ from config import (
 from interaction.picker import ClothPicker
 from physics.collisions import make_mannequin_collider, make_rack_collider
 from physics.garment import TShirtCloth
+from physics.self_collision import resolve_inter_cloth_collisions
 
 
 class WardrobeController:
@@ -167,6 +168,11 @@ class WardrobeController:
                     else None
                 )
                 shirt.step(on_substep=cb)
+            modified = resolve_inter_cloth_collisions(self.shirts, thickness=0.060)
+            for idx in modified:
+                s = self.shirts[idx]
+                self.rack_collider.resolve(s.pos, s.prev_pos, s.inv_mass, apply_friction=False)
+                s.compute_normals()
         else:
             cb = (
                 (lambda: self.picker.apply_drag(self.mannequin_shirt))

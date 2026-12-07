@@ -111,6 +111,7 @@ class ConstraintSystem:
         inv_mass: np.ndarray,
         iterations: int,
         after_iter_cb: Callable[[], None] | None = None,
+        omega: float = 1.0,
     ) -> None:
         """Relax all distance constraints for `iterations` Jacobi passes."""
         if self.c_a.size == 0:
@@ -121,7 +122,7 @@ class ConstraintSystem:
         cb = self.c_b
         crest = self.c_rest
         cstiff = self.c_stiff
-        inv_denom = self._inv_denom
+        scaled_inv_denom = float(omega) * self._inv_denom
 
         for _ in range(iterations):
             d = pos[cb] - pos[ca]
@@ -144,7 +145,7 @@ class ConstraintSystem:
                     + np.bincount(cb, weights=corr_b[:, ax], minlength=n)
                 )
 
-            pos += self.delta * inv_denom[:, None]
+            pos += self.delta * scaled_inv_denom[:, None]
 
             if after_iter_cb is not None:
                 after_iter_cb()

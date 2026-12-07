@@ -93,9 +93,9 @@ TSHIRT_STYLES: list[TShirtStyle] = [
         sleeve_cols=0,
         sleeve_len=0.0,
         neck_kind="scoop",
-        neck_w=0.27,
+        neck_w=0.23,
         neck_d=0.25,
-        armhole_rows=5,
+        armhole_rows=6,
     ),
 ]
 

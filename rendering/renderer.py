@@ -318,9 +318,9 @@ class WardrobeRenderer:
         self.lit.draw(
             self.mannequin_body_mesh,
             self._ident,
-            color=(0.89, 0.85, 0.79),
+            color=(0.91, 0.89, 0.86),
             use_back=0,
-            spec=0.15,
+            spec=0.22,
         )
 
         # Dynamic T-shirt mesh worn on the mannequin
