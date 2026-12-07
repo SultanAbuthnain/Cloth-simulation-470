@@ -5,7 +5,8 @@ import numpy as np
 
 from common import normalize
 from config import (
-    MANNEQUIN_COLORS,
+    GARMENT_PALETTES,
+    GARMENT_PATTERNS,
     RACK_HANG_LIMIT_X,
     RACK_ROD_Y,
     RACK_ROD_Z,
@@ -38,12 +39,12 @@ class WardrobeController:
         self.mannequin_collider = make_mannequin_collider()
         self.picker = ClothPicker()
 
-        # 3 distinct colored T-shirts on the rack
+        # 3 distinct colored & patterned T-shirts on the rack
         self.shirts: list[TShirtCloth] = [
             TShirtCloth(
                 style_key="crew",
-                front_color=front_col,
-                back_color=back_col,
+                palette_idx=pal_idx,
+                pattern_key=pat_key,
                 name=name,
                 mode="rack",
                 hanger_x=hx,
@@ -51,13 +52,14 @@ class WardrobeController:
                 wind_enabled=self.wind_enabled,
                 collider=self.rack_collider,
             )
-            for name, front_col, back_col, hx in RACK_SHIRT_PRESETS
+            for name, pal_idx, pat_key, hx in RACK_SHIRT_PRESETS
         ]
         self.selected_shirt: int = 0
 
-        # Mannequin T-shirt (defaults to Crew-Neck Orange, switchable via T / 1-4 / C)
+        # Mannequin T-shirt (switchable style, color palette, and pattern)
         self.style_idx: int = 0
         self.color_idx: int = 0
+        self.pattern_idx: int = 0
         self.mannequin_shirt: TShirtCloth = self._build_mannequin_shirt()
 
         # Active drag tracking
@@ -69,11 +71,11 @@ class WardrobeController:
 
     def _build_mannequin_shirt(self) -> TShirtCloth:
         style = TSHIRT_STYLES[self.style_idx]
-        _, front_col, back_col = MANNEQUIN_COLORS[self.color_idx]
+        pat_key, _ = GARMENT_PATTERNS[self.pattern_idx]
         return TShirtCloth(
             style_key=style.key,
-            front_color=front_col,
-            back_color=back_col,
+            palette_idx=self.color_idx,
+            pattern_key=pat_key,
             name=style.label,
             mode="mannequin",
             hanger_x=0.0,
@@ -100,12 +102,22 @@ class WardrobeController:
         return self.mannequin_shirt.style.label
 
     def cycle_color(self) -> str:
-        """Cycle the mannequin T-shirt color without resetting its drape."""
-        self.color_idx = (self.color_idx + 1) % len(MANNEQUIN_COLORS)
-        name, front_col, back_col = MANNEQUIN_COLORS[self.color_idx]
-        self.mannequin_shirt.front_color = front_col
-        self.mannequin_shirt.back_color = back_col
-        return name
+        """Cycle the color palette of the selected rack shirt or mannequin shirt."""
+        if self.mode == "rack":
+            shirt = self.shirts[self.selected_shirt]
+            return shirt.set_palette((shirt.palette_idx + 1) % len(GARMENT_PALETTES))
+        self.color_idx = (self.color_idx + 1) % len(GARMENT_PALETTES)
+        return self.mannequin_shirt.set_palette(self.color_idx)
+
+    def cycle_pattern(self) -> str:
+        """Cycle the design pattern of the selected rack shirt or mannequin shirt."""
+        keys = [k for k, _ in GARMENT_PATTERNS]
+        if self.mode == "rack":
+            shirt = self.shirts[self.selected_shirt]
+            next_idx = (keys.index(shirt.pattern_key) + 1) % len(keys)
+            return shirt.set_pattern(keys[next_idx])
+        self.pattern_idx = (self.pattern_idx + 1) % len(keys)
+        return self.mannequin_shirt.set_pattern(keys[self.pattern_idx])
 
     def set_wind(self, enabled: bool) -> None:
         self.wind_enabled = bool(enabled)

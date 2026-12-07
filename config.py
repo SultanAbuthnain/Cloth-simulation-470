@@ -61,30 +61,30 @@ TSHIRT_STYLES: list[TShirtStyle] = [
         key="crew",
         label="Crew-Neck Tee",
         sleeve_cols=4,
-        sleeve_len=0.42,
+        sleeve_len=0.35,
         neck_kind="crew",
-        neck_w=0.22,
-        neck_d=0.14,
+        neck_w=0.165,
+        neck_d=0.13,
         armhole_rows=0,
     ),
     TShirtStyle(
         key="vneck",
         label="V-Neck Tee",
         sleeve_cols=4,
-        sleeve_len=0.42,
+        sleeve_len=0.35,
         neck_kind="vneck",
-        neck_w=0.24,
-        neck_d=0.30,
+        neck_w=0.185,
+        neck_d=0.28,
         armhole_rows=0,
     ),
     TShirtStyle(
         key="long_sleeve",
         label="Long-Sleeve Shirt",
         sleeve_cols=7,
-        sleeve_len=0.86,
+        sleeve_len=0.84,
         neck_kind="crew",
-        neck_w=0.22,
-        neck_d=0.14,
+        neck_w=0.165,
+        neck_d=0.13,
         armhole_rows=0,
     ),
     TShirtStyle(
@@ -93,29 +93,53 @@ TSHIRT_STYLES: list[TShirtStyle] = [
         sleeve_cols=0,
         sleeve_len=0.0,
         neck_kind="scoop",
-        neck_w=0.23,
-        neck_d=0.25,
+        neck_w=0.22,
+        neck_d=0.24,
         armhole_rows=6,
     ),
 ]
 
 TSHIRT_STYLE_MAP: dict[str, TShirtStyle] = {s.key: s for s in TSHIRT_STYLES}
 
-# Three distinct colored shirts placed on the clothes rack:
-# (name, front_rgb, back_rgb, initial_x)
-RACK_SHIRT_PRESETS: list[tuple[str, tuple[float, float, float], tuple[float, float, float], float]] = [
-    ("Orange Tee", (0.95, 0.45, 0.12), (0.15, 0.45, 0.92), -2.1),
-    ("Emerald Tee", (0.12, 0.72, 0.58), (0.85, 0.35, 0.28), 0.0),
-    ("Crimson Tee", (0.86, 0.18, 0.32), (0.20, 0.40, 0.78), 2.1),
+# Curated color palettes: (name, primary_rgb, accent_rgb, detail_rgb, back_rgb)
+GARMENT_PALETTES: list[
+    tuple[
+        str,
+        tuple[float, float, float],
+        tuple[float, float, float],
+        tuple[float, float, float],
+        tuple[float, float, float],
+    ]
+] = [
+    ("Sunset Orange", (0.93, 0.42, 0.12), (0.97, 0.94, 0.88), (0.16, 0.18, 0.24), (0.15, 0.45, 0.92)),
+    ("Emerald Forest", (0.11, 0.56, 0.45), (0.95, 0.93, 0.88), (0.09, 0.20, 0.18), (0.82, 0.36, 0.28)),
+    ("Crimson Berry", (0.78, 0.16, 0.28), (0.97, 0.94, 0.90), (0.18, 0.10, 0.14), (0.20, 0.40, 0.78)),
+    ("Ocean Navy", (0.14, 0.27, 0.52), (0.94, 0.88, 0.74), (0.08, 0.13, 0.24), (0.88, 0.52, 0.20)),
+    ("Sage Olive", (0.38, 0.48, 0.34), (0.94, 0.92, 0.85), (0.18, 0.22, 0.16), (0.30, 0.38, 0.55)),
+    ("Charcoal Noir", (0.19, 0.21, 0.25), (0.88, 0.84, 0.76), (0.85, 0.44, 0.18), (0.64, 0.68, 0.74)),
+    ("Sandstone Cream", (0.86, 0.80, 0.70), (0.22, 0.28, 0.38), (0.58, 0.28, 0.18), (0.28, 0.40, 0.58)),
 ]
 
-# Color choices for the mannequin's shirt
+GARMENT_PATTERNS: list[tuple[str, str]] = [
+    ("chest_stripe", "Breton Stripes"),
+    ("graphic_emblem", "Geometric Emblem"),
+    ("colorblock", "Color-Block Raglan"),
+    ("varsity", "Varsity Bands"),
+    ("heather_solid", "Heather Knit"),
+]
+
+GARMENT_PATTERN_MAP: dict[str, str] = dict(GARMENT_PATTERNS)
+
+# Three distinct colored & patterned shirts placed on the clothes rack:
+# (name, palette_idx, pattern_key, initial_x)
+RACK_SHIRT_PRESETS: list[tuple[str, int, str, float]] = [
+    ("Shirt 1", 0, "chest_stripe", -2.1),
+    ("Shirt 2", 1, "graphic_emblem", 0.0),
+    ("Shirt 3", 2, "colorblock", 2.1),
+]
+
 MANNEQUIN_COLORS: list[tuple[str, tuple[float, float, float], tuple[float, float, float]]] = [
-    ("Orange", (0.95, 0.45, 0.12), (0.15, 0.45, 0.92)),
-    ("Emerald", (0.12, 0.72, 0.58), (0.85, 0.35, 0.28)),
-    ("Crimson", (0.86, 0.18, 0.32), (0.20, 0.40, 0.78)),
-    ("Royal Blue", (0.18, 0.42, 0.88), (0.92, 0.55, 0.20)),
-    ("Charcoal", (0.22, 0.24, 0.28), (0.75, 0.78, 0.82)),
+    (name, primary, back) for name, primary, _, _, back in GARMENT_PALETTES
 ]
 
 # Clothes rack dimensions

@@ -6,7 +6,9 @@ import numpy as np
 
 from common import Flat, Lit, make_plane, make_sphere, normalize, scale, translate
 from config import RACK_ROD_Y
-from rendering.props import make_clothes_rack_meshes, make_hanger_mesh, make_mannequin_meshes
+from rendering.cloth_shader import TexturedClothProgram
+from rendering.props import make_clothes_rack_meshes, make_hanger_meshes, make_mannequin_meshes
+from rendering.textures import create_pattern_textures
 
 
 def _build_floor_grid(half_extent: float = 8.0, step: float = 1.0, y: float = 0.002) -> np.ndarray:
@@ -153,18 +155,18 @@ class WardrobeRenderer:
         self.lit = Lit(self.ctx)
         self.flat = Flat(self.ctx)
 
-        # Studio lighting tuned for a crisp white base and vivid two-sided fabrics
+        # Balanced studio lighting for pure white base, alabaster mannequin, and fabric folds
         self.lit.set(
-            ambient=0.30,
-            shininess=32.0,
-            spec=0.25,
+            ambient=0.22,
+            shininess=36.0,
+            spec=0.24,
             gamma=1,
             use_dir=1,
-            dir_to_light=tuple(normalize((0.40, 0.88, 0.55))),
-            dir_col=(0.92, 0.92, 0.90),
+            dir_to_light=tuple(normalize((0.45, 0.85, 0.55))),
+            dir_col=(0.94, 0.93, 0.90),
             use_point=1,
-            light_pos=(-3.2, 5.8, 5.2),
-            light_col=(0.55, 0.58, 0.65),
+            light_pos=(-3.2, 5.2, 5.0),
+            light_col=(0.50, 0.54, 0.62),
             atten=0.015,
             use_spot=0,
             near_far=(0.1, 100.0),
@@ -175,42 +177,48 @@ class WardrobeRenderer:
         self.grid_lines = self.flat.lines(_build_floor_grid(9.0, 1.0, 0.002))
         self.marker_mesh = self.lit.mesh(make_sphere(r=1.0, nlat=12, nlon=24))
 
-        # Clothes rack & hanger meshes
-        rack_metal, rack_white_base = make_clothes_rack_meshes()
-        self.rack_metal_mesh = self.lit.mesh(rack_metal)
+        # Boutique clothes rack & contoured wood/wire hanger meshes
+        rack_dark, rack_brass, rack_white_base = make_clothes_rack_meshes()
+        self.rack_dark_mesh = self.lit.mesh(rack_dark)
+        self.rack_brass_mesh = self.lit.mesh(rack_brass)
         self.rack_base_mesh = self.lit.mesh(rack_white_base)
-        self.hanger_mesh = self.lit.mesh(make_hanger_mesh())
+        hook_geom, wood_geom = make_hanger_meshes()
+        self.hanger_hook_mesh = self.lit.mesh(hook_geom)
+        self.hanger_wood_mesh = self.lit.mesh(wood_geom)
 
-        # Mannequin body & white stand meshes
-        body_geom, stand_geom = make_mannequin_meshes()
+        # Full-body sculpted mannequin & white podium stand meshes
+        body_geom, podium_geom, trim_geom = make_mannequin_meshes()
         self.mannequin_body_mesh = self.lit.mesh(body_geom)
-        self.mannequin_stand_mesh = self.lit.mesh(stand_geom)
+        self.mannequin_podium_mesh = self.lit.mesh(podium_geom)
+        self.mannequin_trim_mesh = self.lit.mesh(trim_geom)
+
+        # Procedural patterned cotton cloth shader & textures
+        self.cloth_prog = TexturedClothProgram(self.ctx)
+        self.pattern_textures = create_pattern_textures(self.ctx, size=512)
 
         # Dynamic GPU meshes for the 3 rack shirts & the mannequin shirt
-        self.rack_shirt_meshes = [self.lit.mesh(s.mesh_tuple(), dynamic=True) for s in rack_shirts]
-        self.mannequin_cloth_mesh = self.lit.mesh(mannequin_shirt.mesh_tuple(), dynamic=True)
+        self.rack_shirt_meshes = [self.cloth_prog.mesh(s) for s in rack_shirts]
+        self.mannequin_cloth_mesh = self.cloth_prog.mesh(mannequin_shirt)
 
         self._ident = np.eye(4)
 
     def rebuild_mannequin_cloth(self, mannequin_shirt) -> None:
         """Reallocate GPU buffers when the mannequin's T-shirt style changes."""
-        self.mannequin_cloth_mesh.vbo.release()
-        self.mannequin_cloth_mesh.ibo.release()
-        self.mannequin_cloth_mesh.vao.release()
-        self.mannequin_cloth_mesh = self.lit.mesh(mannequin_shirt.mesh_tuple(), dynamic=True)
+        self.mannequin_cloth_mesh.release()
+        self.mannequin_cloth_mesh = self.cloth_prog.mesh(mannequin_shirt)
 
     def _draw_white_base(self, view: np.ndarray, proj: np.ndarray) -> None:
         self.lit.draw(
             self.floor_mesh,
             self._ident,
-            color=(0.95, 0.96, 0.97),
+            color=(0.96, 0.96, 0.97),
             use_back=0,
             spec=0.06,
         )
         self.flat.draw(
             self.grid_lines,
             proj @ view,
-            color=(0.82, 0.84, 0.88, 1.0),
+            color=(0.86, 0.88, 0.91, 1.0),
             mode=moderngl.LINES,
         )
 
@@ -225,28 +233,35 @@ class WardrobeRenderer:
         drag_particle_idx: int | None = None,
         snap_x: float | None = None,
     ) -> None:
-        """Render the white base, clothes rack, hangers, and 3 simulated T-shirts."""
-        self.ctx.clear(0.86, 0.89, 0.93, 1.0)
+        """Render the white base, boutique rack, hangers, and 3 simulated T-shirts."""
+        self.ctx.clear(0.24, 0.27, 0.32, 1.0)
         self.ctx.enable(moderngl.DEPTH_TEST)
         self.ctx.disable(moderngl.CULL_FACE)
         self.lit.set(view=view, proj=proj, cam_pos=tuple(eye))
 
         self._draw_white_base(view, proj)
 
-        # Clothes rack (white sled base + brushed chrome frame)
+        # Boutique clothes rack (white plinth + charcoal A-frame + brushed brass rod)
         self.lit.draw(
             self.rack_base_mesh,
             self._ident,
-            color=(0.94, 0.95, 0.96),
+            color=(0.95, 0.96, 0.97),
             use_back=0,
-            spec=0.18,
+            spec=0.14,
         )
         self.lit.draw(
-            self.rack_metal_mesh,
+            self.rack_dark_mesh,
             self._ident,
-            color=(0.66, 0.70, 0.75),
+            color=(0.18, 0.20, 0.24),
             use_back=0,
-            spec=0.60,
+            spec=0.35,
+        )
+        self.lit.draw(
+            self.rack_brass_mesh,
+            self._ident,
+            color=(0.78, 0.66, 0.40),
+            use_back=0,
+            spec=0.65,
         )
 
         # Snap-to-rack indicator ring on the rod when carrying an unhung shirt near the rack
@@ -259,26 +274,36 @@ class WardrobeRenderer:
                 spec=0.4,
             )
 
-        # Hangers & dynamic T-shirt meshes
+        # Hangers (wire hook + oak shoulders tucked inside) & patterned dynamic T-shirts
+        self.cloth_prog.set(view=view, proj=proj, cam_pos=tuple(eye))
         for i, (shirt, gl_mesh) in enumerate(zip(shirts, self.rack_shirt_meshes)):
             if shirt.is_hung:
-                h_col = (0.95, 0.82, 0.25) if i == selected_idx else (0.58, 0.42, 0.28)
+                hm = translate(*shirt.hanger_pos)
+                hook_col = (0.96, 0.80, 0.24) if i == selected_idx else (0.74, 0.76, 0.80)
                 self.lit.draw(
-                    self.hanger_mesh,
-                    translate(*shirt.hanger_pos),
-                    color=h_col,
+                    self.hanger_hook_mesh,
+                    hm,
+                    color=hook_col,
                     use_back=0,
-                    spec=0.30,
+                    spec=0.65,
+                )
+                self.lit.draw(
+                    self.hanger_wood_mesh,
+                    hm,
+                    color=(0.56, 0.38, 0.22),
+                    use_back=0,
+                    spec=0.22,
                 )
 
             gl_mesh.update(shirt.pos, shirt.normals)
-            self.lit.draw(
+            self.cloth_prog.draw(
                 gl_mesh,
-                self._ident,
-                color=shirt.front_color,
-                back_color=shirt.back_color,
-                use_back=1,
-                spec=0.18,
+                self.pattern_textures[shirt.pattern_key],
+                shirt.front_color,
+                shirt.accent_color,
+                shirt.detail_color,
+                shirt.back_color,
+                front_only_graphic=(shirt.pattern_key == "graphic_emblem"),
             )
 
         if drag_shirt_idx is not None and drag_particle_idx is not None:
@@ -299,39 +324,48 @@ class WardrobeRenderer:
         eye: np.ndarray,
         drag_particle_idx: int | None = None,
     ) -> None:
-        """Render the white base, sculpted mannequin, and worn simulated T-shirt."""
-        self.ctx.clear(0.86, 0.89, 0.93, 1.0)
+        """Render the white base, full-body boutique mannequin, and worn simulated T-shirt."""
+        self.ctx.clear(0.24, 0.27, 0.32, 1.0)
         self.ctx.enable(moderngl.DEPTH_TEST)
         self.ctx.disable(moderngl.CULL_FACE)
         self.lit.set(view=view, proj=proj, cam_pos=tuple(eye))
 
         self._draw_white_base(view, proj)
 
-        # White pedestal stand + matte studio mannequin body
+        # White stepped podium + brushed brass trim + matte alabaster full-body mannequin
         self.lit.draw(
-            self.mannequin_stand_mesh,
+            self.mannequin_podium_mesh,
             self._ident,
-            color=(0.94, 0.95, 0.96),
+            color=(0.96, 0.96, 0.97),
             use_back=0,
-            spec=0.25,
+            spec=0.16,
+        )
+        self.lit.draw(
+            self.mannequin_trim_mesh,
+            self._ident,
+            color=(0.78, 0.66, 0.40),
+            use_back=0,
+            spec=0.60,
         )
         self.lit.draw(
             self.mannequin_body_mesh,
             self._ident,
-            color=(0.91, 0.89, 0.86),
+            color=(0.92, 0.90, 0.87),
             use_back=0,
             spec=0.22,
         )
 
-        # Dynamic T-shirt mesh worn on the mannequin
+        # Dynamic patterned T-shirt mesh worn on the mannequin
+        self.cloth_prog.set(view=view, proj=proj, cam_pos=tuple(eye))
         self.mannequin_cloth_mesh.update(shirt.pos, shirt.normals)
-        self.lit.draw(
+        self.cloth_prog.draw(
             self.mannequin_cloth_mesh,
-            self._ident,
-            color=shirt.front_color,
-            back_color=shirt.back_color,
-            use_back=1,
-            spec=0.18,
+            self.pattern_textures[shirt.pattern_key],
+            shirt.front_color,
+            shirt.accent_color,
+            shirt.detail_color,
+            shirt.back_color,
+            front_only_graphic=(shirt.pattern_key == "graphic_emblem"),
         )
 
         if drag_particle_idx is not None:

@@ -6,7 +6,15 @@ from collections.abc import Callable
 import numpy as np
 
 from common import normalize
-from config import RACK_HANG_LIMIT_X, RACK_ROD_Y, RACK_ROD_Z, TSHIRT_STYLE_MAP, TShirtStyle
+from config import (
+    GARMENT_PALETTES,
+    GARMENT_PATTERN_MAP,
+    RACK_HANG_LIMIT_X,
+    RACK_ROD_Y,
+    RACK_ROD_Z,
+    TSHIRT_STYLE_MAP,
+    TShirtStyle,
+)
 from physics.collisions import BodyCollider, MannequinProfile
 from physics.constraints import ConstraintSystem
 from physics.self_collision import SelfCollisionSystem
@@ -19,9 +27,11 @@ class TShirtCloth:
     def __init__(
         self,
         style_key: str = "crew",
-        front_color: tuple[float, float, float] = (0.95, 0.45, 0.12),
-        back_color: tuple[float, float, float] = (0.15, 0.45, 0.92),
-        name: str = "Orange Tee",
+        front_color: tuple[float, float, float] | None = None,
+        back_color: tuple[float, float, float] | None = None,
+        palette_idx: int = 0,
+        pattern_key: str = "chest_stripe",
+        name: str = "Shirt 1",
         mode: str = "rack",
         hanger_x: float = 0.0,
         jacobi_iters: int = 8,
@@ -32,10 +42,18 @@ class TShirtCloth:
             raise ValueError(f"Unknown T-shirt style: {style_key}")
         if mode not in ("rack", "mannequin"):
             raise ValueError(f"Unknown garment mode: {mode}")
+        if pattern_key not in GARMENT_PATTERN_MAP:
+            raise ValueError(f"Unknown pattern key: {pattern_key}")
 
         self.style: TShirtStyle = TSHIRT_STYLE_MAP[style_key]
-        self.front_color = tuple(front_color)
-        self.back_color = tuple(back_color)
+        self.palette_idx = int(palette_idx) % len(GARMENT_PALETTES)
+        p_name, p_prim, p_acc, p_det, p_back = GARMENT_PALETTES[self.palette_idx]
+        self.palette_name = p_name
+        self.front_color = tuple(front_color) if front_color is not None else p_prim
+        self.accent_color = p_acc
+        self.detail_color = p_det
+        self.back_color = tuple(back_color) if back_color is not None else p_back
+        self.pattern_key = pattern_key
         self.name = str(name)
         self.mode = mode
 
@@ -56,16 +74,16 @@ class TShirtCloth:
             self.torso_w = 11
             self.torso_h = 15
             self.sleeve_rows = 5
-            self.y_top = RACK_ROD_Y - 0.24
-            self.torso_len = 1.34
+            self.y_top = RACK_ROD_Y - 0.19
+            self.torso_len = 1.32
         else:
             self.torso_w = 15
             self.torso_h = 20
             self.sleeve_rows = 7
-            self.y_top = 3.26
-            self.torso_len = 1.40
+            self.y_top = 3.24
+            self.torso_len = 1.32
 
-        self.torso_hw = 0.39 if mode == "rack" else 0.40
+        self.torso_hw = 0.37 if mode == "rack" else 0.39
         self.spacing_x = (2.0 * self.torso_hw) / (self.torso_w - 1)
         self.spacing_y = self.torso_len / (self.torso_h - 1)
 
@@ -94,7 +112,6 @@ class TShirtCloth:
         coords_f = np.zeros((ht, wt, 3), dtype=np.float64)
         coords_b = np.zeros((ht, wt, 3), dtype=np.float64)
 
-        # Smooth oval torso cross-section tailored to MannequinProfile or rack drape
         phi = np.linspace(np.pi, 0.0, tw)
         c_phi = np.cos(phi)
         s_phi = np.sin(phi)
@@ -102,18 +119,21 @@ class TShirtCloth:
         y_base = self.y_top - rows_t * self.spacing_y
 
         prof = MannequinProfile() if self.mode == "mannequin" else None
-        shoulder_drop = (0.13 if self.mode == "mannequin" else 0.14) * (np.abs(c_phi) ** 1.65)
+        if self.mode == "mannequin":
+            shoulder_drop = 0.11 * (np.abs(c_phi) ** 1.65)
+        else:
+            shoulder_drop = 0.135 * (np.abs(c_phi) ** 1.45)
 
         for r in range(ht):
             fade = max(0.0, 1.0 - r / 5.0)
             z_pinch = 0.0 if r == 0 else 1.0
             if prof is not None:
                 rx_m, rz_m, z0_m, _, _, _ = prof.eval_torso(y_base[r])
-                rx_row = max(float(rx_m), 0.315) + 0.075
-                rz_row = max(float(rz_m), 0.185) + 0.075
+                rx_row = max(float(rx_m), 0.340 if r < sr else 0.305) + 0.072
+                rz_row = max(float(rz_m), 0.180) + 0.072
             else:
                 rx_row = self.torso_hw
-                rz_row = 0.085
+                rz_row = 0.080
                 z0_m = 0.0
 
             for c_loc in range(tw):
@@ -124,7 +144,7 @@ class TShirtCloth:
                 coords_f[r, c] = (x, y, z0_m + dz)
                 coords_b[r, c] = (x, y, z0_m - dz)
 
-        # Tank top cutaway armholes: trim outer column in upper armhole rows so straps clear arms cleanly
+        # Tank top cutaway armholes: straps sit neatly inboard of shoulders
         if self.style.key == "tank":
             ah = min(self.style.armhole_rows, ht - 1)
             front_mask[:ah, sc] = False
@@ -138,13 +158,13 @@ class TShirtCloth:
                 blend = r / max(ah, 1)
                 if prof is not None:
                     rx_m, rz_m, z0_m, _, _, _ = prof.eval_torso(y_base[r])
-                    rx_full = max(float(rx_m), 0.315) + 0.075
-                    rx_t = (1.0 - blend) * 0.30 + blend * rx_full
-                    rz_t = max(float(rz_m), 0.185) + 0.075
+                    rx_full = max(float(rx_m), 0.305) + 0.072
+                    rx_t = (1.0 - blend) * 0.285 + blend * rx_full
+                    rz_t = max(float(rz_m), 0.180) + 0.072
                 else:
                     z0_m = 0.0
-                    rx_t = (1.0 - blend) * 0.30 + blend * self.torso_hw
-                    rz_t = 0.085
+                    rx_t = (1.0 - blend) * 0.285 + blend * self.torso_hw
+                    rz_t = 0.080
                 z_pinch = 0.0 if r == 0 else 1.0
                 for j, c_loc in enumerate(range(1, tw - 1)):
                     col = sc + c_loc
@@ -155,7 +175,7 @@ class TShirtCloth:
                     coords_f[r, col, 2] = z0_m + dz
                     coords_b[r, col, 2] = z0_m - dz
 
-        # Welded tubular A-pose sleeves aligned with mannequin arm capsules
+        # Welded tubular sleeves following relaxed articulated arms
         if sc > 0:
             arm_prof = MannequinProfile()
             psi = np.linspace(0.0, np.pi, sr)
@@ -167,27 +187,35 @@ class TShirtCloth:
                 edge_col = sc if side == -1 else (sc + tw - 1)
                 top_pt = coords_f[0, edge_col]
                 bot_pt = coords_f[sr - 1, edge_col]
+                edge_x_outer = float(
+                    np.min(coords_f[:sr, edge_col, 0])
+                    if side == -1
+                    else np.max(coords_f[:sr, edge_col, 0])
+                )
                 arm_root = np.array(
-                    [float(top_pt[0]), 0.5 * (float(top_pt[1]) + float(bot_pt[1])), 0.0],
+                    [edge_x_outer, 0.5 * (float(top_pt[1]) + float(bot_pt[1])), 0.0],
                     dtype=np.float64,
                 )
 
                 if self.mode == "mannequin":
-                    a_arm, b_arm, _, _ = arm_prof.arm_left if side == -1 else arm_prof.arm_right
-                    u_arm = normalize(np.asarray(b_arm, float) - np.asarray(a_arm, float))
+                    ua, eb, _, _ = arm_prof.upper_arm_left if side == -1 else arm_prof.upper_arm_right
+                    _, wr, _, _ = arm_prof.forearm_left if side == -1 else arm_prof.forearm_right
+                    ua_v = np.asarray(ua, float)
+                    eb_v = np.asarray(eb, float)
+                    wr_v = np.asarray(wr, float)
+                    u_upper = normalize(eb_v - ua_v)
+                    u_fore = normalize(wr_v - eb_v)
+                    upper_len = float(np.linalg.norm(eb_v - ua_v))
                     r_tube_base = 0.175
+                    taper = 0.34 if sc >= 6 else 0.22
                 else:
-                    ang = np.radians(42.0)
-                    u_arm = np.array([side * np.cos(ang), -np.sin(ang), 0.0], dtype=np.float64)
-                    r_tube_base = 0.125
+                    ang = np.radians(52.0)
+                    u_upper = np.array([side * np.cos(ang), -np.sin(ang), 0.0], dtype=np.float64)
+                    u_fore = u_upper
+                    upper_len = 10.0
+                    r_tube_base = 0.115
+                    taper = 0.18
 
-                # Downward unit perpendicular to u_arm in XY plane
-                v_arm = np.array([-side * (-u_arm[1]), -abs(u_arm[0]), 0.0], dtype=np.float64)
-                v_arm = normalize(v_arm)
-                if v_arm[1] > 0.0:
-                    v_arm = -v_arm
-
-                # Open the armhole Z along torso edge (k = 0) and blend adjacent torso column smoothly
                 adj_col = (sc + 1) if side == -1 else (sc + tw - 2)
                 inner_col = (sc + 2) if side == -1 else (sc + tw - 3)
                 for r in range(1, sr - 1):
@@ -195,7 +223,6 @@ class TShirtCloth:
                     z_off = r_tube_base * s_psi[r]
                     coords_f[r, edge_col, 2] = z0_edge + z_off
                     coords_b[r, edge_col, 2] = z0_edge - z_off
-                    # Prevent Z-dip on adjacent torso column between chest and open armhole
                     coords_f[r, adj_col, 2] = max(
                         coords_f[r, adj_col, 2],
                         0.5 * (coords_f[r, edge_col, 2] + coords_f[r, inner_col, 2]),
@@ -207,13 +234,26 @@ class TShirtCloth:
 
                 for k in range(1, sc + 1):
                     frac = k / sc
+                    dist = frac * self.style.sleeve_len
                     c = (sc - k) if side == -1 else (sc + tw - 1 + k)
-                    center = arm_root + (frac * self.style.sleeve_len) * u_arm
+                    if dist <= upper_len:
+                        center = arm_root + dist * u_upper
+                        u_cur = u_upper
+                    else:
+                        extra = dist - upper_len
+                        center = arm_root + upper_len * u_upper + extra * u_fore
+                        u_cur = u_fore
+
+                    # Outward-downward perpendicular in XY plane (points away from torso & down)
+                    v_arm = np.array([-side * (-u_cur[1]), -abs(u_cur[0]), 0.0], dtype=np.float64)
+                    v_arm = normalize(v_arm)
+                    if v_arm[1] > 0.0:
+                        v_arm = -v_arm
                     v_k = normalize((1.0 - 0.55 * frac) * v_vert + (0.55 * frac) * v_arm)
-                    r_tube = r_tube_base * (1.0 - 0.14 * frac)
+                    r_tube = r_tube_base * (1.0 - taper * frac)
+
                     for r in range(sr):
                         in_plane = center - r_tube * c_psi[r] * v_k
-                        # Keep outer sleeve vertices strictly outside torso armhole X
                         if side == -1:
                             in_plane[0] = min(in_plane[0], coords_f[r, edge_col, 0] - 0.02 * frac)
                         else:
@@ -241,51 +281,73 @@ class TShirtCloth:
                     front_mask[r, c] = False
 
                 in_back_neck = (
-                    (x_abs / (self.style.neck_w * 0.90)) ** 2 + (y_drop / 0.075) ** 2
+                    (x_abs / (self.style.neck_w * 0.90)) ** 2 + (y_drop / 0.070) ** 2
                 ) < 0.98
                 if in_back_neck:
                     back_mask[r, c] = False
 
-        # Determine closed seam cells where front and back share the exact same vertex
+        # Smooth neckline boundary vertices onto exact analytical collar curves
+        self._smooth_neckline_rim(front_mask, coords_f, sc, tw, self.style.neck_kind, self.style.neck_d)
+        self._smooth_neckline_rim(back_mask, coords_b, sc, tw, "crew", 0.070)
+
+        # Closed seam mask where front and back share the exact same vertex
         seam_mask = np.zeros((ht, wt), dtype=bool)
-        # 1. Top shoulder & top sleeve seam (neckline excluded because one/both masks are False)
         seam_mask[0, :] = front_mask[0, :] & back_mask[0, :]
-        # 2. Under-sleeve seam
         if sc > 0:
             seam_mask[sr - 1, :sc] = True
             seam_mask[sr - 1, sc + tw :] = True
-        # 3. Lower torso side seams (leave tank armholes open)
         side_start_row = (sr - 1) if sc > 0 else self.style.armhole_rows
         seam_mask[side_start_row:, sc] = front_mask[side_start_row:, sc] & back_mask[side_start_row:, sc]
         seam_mask[side_start_row:, sc + tw - 1] = (
             front_mask[side_start_row:, sc + tw - 1] & back_mask[side_start_row:, sc + tw - 1]
         )
 
-        # Assign compact welded particle IDs
+        # Assign compact welded particle IDs + static UVs & front/back weights
         f_id = np.full((ht, wt), -1, dtype=np.int32)
         b_id = np.full((ht, wt), -1, dtype=np.int32)
         pos_list: list[np.ndarray] = []
+        uv_list: list[tuple[float, float]] = []
+        front_list: list[float] = []
+
+        def cell_uv(r_idx: int, c_idx: int) -> tuple[float, float]:
+            if sc > 0 and c_idx < sc:
+                u_val = 0.25 * (c_idx / sc)
+                v_val = 0.32 * (r_idx / max(sr - 1, 1))
+            elif sc > 0 and c_idx >= sc + tw:
+                u_val = 0.75 + 0.25 * ((c_idx - (sc + tw - 1)) / sc)
+                v_val = 0.32 * (r_idx / max(sr - 1, 1))
+            else:
+                u_val = 0.25 + 0.50 * ((c_idx - sc) / max(tw - 1, 1))
+                v_val = r_idx / max(th - 1, 1)
+            return float(u_val), float(v_val)
 
         for r in range(ht):
             for c in range(wt):
                 if front_mask[r, c]:
                     vid = len(pos_list)
                     f_id[r, c] = vid
+                    uv_list.append(cell_uv(r, c))
                     if seam_mask[r, c]:
                         b_id[r, c] = vid
                         pos_list.append(0.5 * (coords_f[r, c] + coords_b[r, c]))
+                        front_list.append(0.5)
                     else:
                         pos_list.append(coords_f[r, c].copy())
+                        front_list.append(1.0)
 
         for r in range(ht):
             for c in range(wt):
                 if back_mask[r, c] and b_id[r, c] < 0:
                     b_id[r, c] = len(pos_list)
                     pos_list.append(coords_b[r, c].copy())
+                    uv_list.append(cell_uv(r, c))
+                    front_list.append(0.0)
 
         self._f_id = f_id
         self._b_id = b_id
         self._base_rest_pos = np.asarray(pos_list, dtype=np.float64)
+        self.uvs = np.asarray(uv_list, dtype=np.float32)
+        self.front_weights = np.asarray(front_list, dtype=np.float32)
         if self.mode == "rack":
             self._base_rest_pos[:, 0] += self.hanger_pos[0]
 
@@ -295,14 +357,12 @@ class TShirtCloth:
         self.pinned = np.zeros(self.num_particles, dtype=bool)
         self.inv_mass = np.ones(self.num_particles, dtype=np.float64)
 
-        # Build watertight triangle mesh (front +Z, back -Z)
         tris: list[tuple[int, int, int]] = []
         self._add_panel_tris(tris, f_id, flip=False)
         self._add_panel_tris(tris, b_id, flip=True)
         self.indices = np.asarray(tris, dtype=np.int32)
         self.mesh_geom = ClothMeshGeometry.from_triangles(self.num_particles, self.indices)
 
-        # Deduplicated structural, shear, and bend constraints across the welded garment
         sa, sb = self._collect_panel_structural(f_id, b_id)
         sha, shb = self._collect_panel_shear(f_id, b_id)
         ba, bb = self._collect_panel_bend(f_id, b_id)
@@ -329,13 +389,9 @@ class TShirtCloth:
             inner_mask = np.zeros((ht, wt), dtype=bool)
             inner_mask[:, sc + 1 : sc + tw - 1] = True
 
-            s_ids = np.unique(
-                np.concatenate([f_id[sleeve_mask], b_id[sleeve_mask]])
-            )
+            s_ids = np.unique(np.concatenate([f_id[sleeve_mask], b_id[sleeve_mask]]))
             s_ids = s_ids[s_ids >= 0]
-            t_ids = np.unique(
-                np.concatenate([f_id[inner_mask], b_id[inner_mask]])
-            )
+            t_ids = np.unique(np.concatenate([f_id[inner_mask], b_id[inner_mask]]))
             t_ids = t_ids[t_ids >= 0]
             if s_ids.size > 0 and t_ids.size > 0:
                 eu = np.repeat(s_ids, t_ids.size)
@@ -357,6 +413,43 @@ class TShirtCloth:
         self._mannequin_pin_indices = self._compute_mannequin_pins()
         self._apply_mode_pins()
         self.compute_normals()
+
+    def _smooth_neckline_rim(
+        self,
+        mask: np.ndarray,
+        coords: np.ndarray,
+        sc: int,
+        tw: int,
+        neck_kind: str,
+        neck_d: float,
+    ) -> None:
+        """Project active cells bordering the neckline cutout onto a smooth collar curve."""
+        ht = mask.shape[0]
+        nw = self.style.neck_w * (1.0 if neck_kind != "crew" else 0.96)
+        for r in range(1, min(ht - 1, 7)):
+            for c_loc in range(1, tw - 1):
+                c = sc + c_loc
+                if not mask[r, c]:
+                    continue
+                if not (not mask[r - 1, c] or not mask[r, c - 1] or not mask[r, c + 1]):
+                    continue
+                x_abs = abs(coords[r, c, 0])
+                if x_abs > nw * 1.15:
+                    continue
+                if neck_kind == "vneck":
+                    t_c = max(0.0, 1.0 - x_abs / nw)
+                else:
+                    t_c = max(0.0, 1.0 - (x_abs / nw) ** 2)
+                    t_c = float(np.sqrt(t_c))
+                y_target = self.y_top - neck_d * t_c
+                y_lo = float(coords[r + 1, c, 1]) + 0.015
+                y_hi = (
+                    float(coords[r - 1, c, 1]) - 0.015
+                    if mask[r - 1, c]
+                    else self.y_top - 0.010
+                )
+                if y_lo < y_hi:
+                    coords[r, c, 1] = float(np.clip(y_target, y_lo, y_hi))
 
     def _add_panel_tris(self, tris: list[tuple[int, int, int]], pid: np.ndarray, flip: bool) -> None:
         ht, wt = pid.shape
@@ -469,7 +562,6 @@ class TShirtCloth:
         mid = sc + tw // 2
         indices: list[int] = []
         for pid in (self._f_id, self._b_id):
-            # Inner collar anchors
             for c in range(mid - 1, sc - 1, -1):
                 if pid[0, c] >= 0 and int(pid[0, c]) not in indices:
                     indices.append(int(pid[0, c]))
@@ -478,7 +570,6 @@ class TShirtCloth:
                 if pid[0, c] >= 0 and int(pid[0, c]) not in indices:
                     indices.append(int(pid[0, c]))
                     break
-            # Outer shoulder crest anchors
             for c in range(sc, mid):
                 if pid[0, c] >= 0 and int(pid[0, c]) not in indices:
                     indices.append(int(pid[0, c]))
@@ -512,8 +603,26 @@ class TShirtCloth:
     def mesh_tuple(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         return self.pos, self.normals, self.indices
 
+    def set_palette(self, palette_idx: int) -> str:
+        """Apply one of the curated GARMENT_PALETTES to this shirt."""
+        self.palette_idx = int(palette_idx) % len(GARMENT_PALETTES)
+        p_name, p_prim, p_acc, p_det, p_back = GARMENT_PALETTES[self.palette_idx]
+        self.palette_name = p_name
+        self.front_color = p_prim
+        self.accent_color = p_acc
+        self.detail_color = p_det
+        self.back_color = p_back
+        return p_name
+
+    def set_pattern(self, pattern_key: str) -> str:
+        """Apply one of the procedural GARMENT_PATTERNS to this shirt."""
+        if pattern_key not in GARMENT_PATTERN_MAP:
+            raise ValueError(f"Unknown pattern key: {pattern_key}")
+        self.pattern_key = pattern_key
+        return GARMENT_PATTERN_MAP[pattern_key]
+
     def hanger_anchor(self) -> np.ndarray:
-        return self.hanger_pos + np.array([0.0, -0.20, 0.0], dtype=np.float64)
+        return self.hanger_pos + np.array([0.0, -0.15, 0.0], dtype=np.float64)
 
     # ------------------------------------------------------------------ rack actions
     def set_hanger_pos(self, new_pos: np.ndarray) -> None:

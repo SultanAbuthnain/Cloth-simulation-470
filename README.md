@@ -15,9 +15,11 @@ project_cg/
 │   ├── constraints.py         # ConstraintSystem (structural, shear, bend, seam + Jacobi delta solver)
 │   └── collisions.py          # CollisionSystem & BodyCollider (sphere, capsule, floor + friction)
 ├── rendering/
+│   ├── cloth_shader.py        # TexturedClothProgram & TexturedClothMesh (matte cotton + patterns)
 │   ├── mesh.py                # ClothMeshGeometry (static triangle indices & area-weighted normals)
-│   ├── props.py               # Procedural 3D clothes rack, hangers, and sculpted mannequin meshes
-│   └── renderer.py            # WardrobeRenderer (white base, rack, mannequin) & SceneRenderer
+│   ├── props.py               # Procedural 3D boutique rack, hangers, and full-body mannequin
+│   ├── renderer.py            # WardrobeRenderer (white base, rack, mannequin) & SceneRenderer
+│   └── textures.py            # Pure-NumPy procedural fabric weave & 5 T-shirt design masks
 ├── interaction/
 │   ├── picker.py              # ClothPicker (ray-particle pick & camera-plane drag)
 │   └── wardrobe.py            # WardrobeController (move/remove/rehang shirts, M toggle, style/color)
@@ -53,6 +55,7 @@ python main.py --benchmark --frames 300
   - *On Rack:* Grab hanger/shoulders to slide along the rack, pull away from the rod to **remove** it onto the white floor, move it around, and bring it back to the rod (green snap ring) to **rehang** it; grab the lower fabric to tug it.
   - *On Mannequin:* Tug and drape the worn T-shirt smoothly along a camera-facing plane.
 - **Left-drag background / Right-drag:** Orbit camera | **Scroll:** Zoom
+- **`C` / `P`:** Cycle color palette (`C`) and T-shirt design pattern (`P`) in **both** Rack and Mannequin modes
 - **Rack shortcuts:** `1`/`2`/`3` select shirt, `U` remove/rehang selected shirt, `Left`/`Right` arrows slide along rod
-- **Mannequin shortcuts:** `T` cycle T-shirt style (`Crew-Neck`, `V-Neck`, `Long-Sleeve`, `Tank Top`), `1`–`4` pick style directly, `C` change color
+- **Mannequin shortcuts:** `T` cycle T-shirt style (`Crew-Neck`, `V-Neck`, `Long-Sleeve`, `Tank Top`), `1`–`4` pick style directly
 - **`W`:** Toggle wind | **`R`:** Reset | **`Space`:** Pause / Resume | **`Esc`:** Quit

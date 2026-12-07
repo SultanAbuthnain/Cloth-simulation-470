@@ -8,7 +8,7 @@ import numpy as np
 
 from benchmarking.profiler import FrameProfiler
 from common import App, Orbit, normalize, perspective, unproject_ray
-from config import SimConfig, TSHIRT_STYLES
+from config import GARMENT_PATTERN_MAP, SimConfig, TSHIRT_STYLES
 from interaction.picker import ClothPicker
 from interaction.wardrobe import WardrobeController
 from physics.cloth import ClothSimulation
@@ -76,8 +76,8 @@ class ClothApp(App):
     @staticmethod
     def _orbit_for_wardrobe(mode: str) -> Orbit:
         if mode == "mannequin":
-            return Orbit(dist=5.1, yaw=0.28, pitch=0.16, target=(0.0, 2.45, 0.0))
-        return Orbit(dist=9.2, yaw=0.22, pitch=0.18, target=(0.0, 2.20, 0.0))
+            return Orbit(dist=5.6, yaw=0.28, pitch=0.14, target=(0.0, 2.05, 0.0))
+        return Orbit(dist=8.8, yaw=0.22, pitch=0.16, target=(0.0, 2.15, 0.0))
 
     def _print_startup_info(self) -> None:
         print("=" * 76)
@@ -99,8 +99,9 @@ class ClothApp(App):
             print("  M                       : Switch between Clothes Rack <-> Mannequin")
             print("  Left-click & drag shirt : Move/unhang/rehang on rack, or tug cloth")
             print("  Left-drag bg / Right-drag: Orbit camera | Scroll: Zoom")
+            print("  C / P                   : Change color palette / Change design pattern")
             print("  [Rack] 1-3              : Select shirt | U: Remove/Rehang | Left/Right: Slide")
-            print("  [Mannequin] T or 1-4    : Change T-shirt style | C: Change T-shirt color")
+            print("  [Mannequin] T or 1-4    : Change T-shirt style")
             print("  W / R / Space / Esc     : Toggle wind / Reset / Pause / Quit")
         print("=" * 76)
 
@@ -155,6 +156,12 @@ class ClothApp(App):
         elif key == glfw.KEY_SPACE:
             self.paused = not self.paused
             print("Simulation PAUSED." if self.paused else "Simulation RESUMED.")
+        elif key == glfw.KEY_C:
+            cname = self.wardrobe.cycle_color()
+            print(f"Color palette: {cname}")
+        elif key == glfw.KEY_P:
+            pname = self.wardrobe.cycle_pattern()
+            print(f"Design pattern: {pname}")
         elif self.wardrobe.mode == "mannequin":
             if key == glfw.KEY_T:
                 label = self.wardrobe.cycle_style(None)
@@ -166,13 +173,11 @@ class ClothApp(App):
                     label = self.wardrobe.cycle_style(idx)
                     self.renderer.rebuild_mannequin_cloth(self.wardrobe.mannequin_shirt)
                     print(f"Mannequin style: {label}")
-            elif key == glfw.KEY_C:
-                cname = self.wardrobe.cycle_color()
-                print(f"Mannequin color: {cname}")
         elif self.wardrobe.mode == "rack":
             if key in (glfw.KEY_1, glfw.KEY_2, glfw.KEY_3):
                 self.wardrobe.selected_shirt = key - glfw.KEY_1
-                print(f"Selected: {self.wardrobe.shirts[self.wardrobe.selected_shirt].name}")
+                s = self.wardrobe.shirts[self.wardrobe.selected_shirt]
+                print(f"Selected: {s.name} ({s.palette_name} / {GARMENT_PATTERN_MAP[s.pattern_key]})")
             elif key == glfw.KEY_U:
                 hung = self.wardrobe.toggle_hang_selected()
                 name = self.wardrobe.shirts[self.wardrobe.selected_shirt].name
@@ -289,11 +294,19 @@ class ClothApp(App):
             pause_str = " | PAUSED" if self.paused else ""
             if self.wardrobe.mode == "rack":
                 hung_count = sum(1 for s in self.wardrobe.shirts if s.is_hung)
-                sel = self.wardrobe.shirts[self.wardrobe.selected_shirt].name
-                mode_info = f"RACK ({hung_count}/3 hung, sel={sel}) [M=Mannequin]"
+                sel = self.wardrobe.shirts[self.wardrobe.selected_shirt]
+                pat_lbl = GARMENT_PATTERN_MAP[sel.pattern_key]
+                mode_info = (
+                    f"RACK ({hung_count}/3 hung | {sel.name}: {sel.palette_name}, {pat_lbl}) "
+                    f"[M=Mannequin, C=Color, P=Design]"
+                )
             else:
-                st = self.wardrobe.mannequin_shirt.style.label
-                mode_info = f"MANNEQUIN ({st}) [M=Rack, T=Style, C=Color]"
+                ms = self.wardrobe.mannequin_shirt
+                pat_lbl = GARMENT_PATTERN_MAP[ms.pattern_key]
+                mode_info = (
+                    f"MANNEQUIN ({ms.style.label} | {ms.palette_name}, {pat_lbl}) "
+                    f"[M=Rack, T=Style, C=Color, P=Design]"
+                )
             self.set_title(
                 f"P10 {mode_info} | {c['particles']} pts, {c['total']} cstr | "
                 f"Sim:{avg_sim:.2f}ms Ren:{avg_ren:.2f}ms {fps:.1f}FPS | {wind_str}{pause_str}"
