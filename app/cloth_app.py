@@ -76,8 +76,8 @@ class ClothApp(App):
     @staticmethod
     def _orbit_for_wardrobe(mode: str) -> Orbit:
         if mode == "mannequin":
-            return Orbit(dist=5.6, yaw=0.28, pitch=0.14, target=(0.0, 2.05, 0.0))
-        return Orbit(dist=8.8, yaw=0.22, pitch=0.16, target=(0.0, 2.15, 0.0))
+            return Orbit(dist=5.4, yaw=0.22, pitch=0.11, target=(0.0, 2.05, 0.0))
+        return Orbit(dist=6.9, yaw=-0.16, pitch=0.12, target=(0.25, 2.00, -0.10))
 
     def _print_startup_info(self) -> None:
         print("=" * 76)
@@ -100,6 +100,7 @@ class ClothApp(App):
             print("  Left-click & drag shirt : Move/unhang/rehang on rack, or tug cloth")
             print("  Left-drag bg / Right-drag: Orbit camera | Scroll: Zoom")
             print("  C / P                   : Change color palette / Change design pattern")
+            print("  L                       : Cycle studio lighting & cyclorama mood")
             print("  [Rack] 1-3              : Select shirt | U: Remove/Rehang | Left/Right: Slide")
             print("  [Mannequin] T or 1-4    : Change T-shirt style")
             print("  W / R / Space / Esc     : Toggle wind / Reset / Pause / Quit")
@@ -162,6 +163,9 @@ class ClothApp(App):
         elif key == glfw.KEY_P:
             pname = self.wardrobe.cycle_pattern()
             print(f"Design pattern: {pname}")
+        elif key == glfw.KEY_L:
+            lname = self.renderer.cycle_lighting_preset()
+            print(f"Studio lighting: {lname}")
         elif self.wardrobe.mode == "mannequin":
             if key == glfw.KEY_T:
                 label = self.wardrobe.cycle_style(None)
@@ -298,14 +302,14 @@ class ClothApp(App):
                 pat_lbl = GARMENT_PATTERN_MAP[sel.pattern_key]
                 mode_info = (
                     f"RACK ({hung_count}/3 hung | {sel.name}: {sel.palette_name}, {pat_lbl}) "
-                    f"[M=Mannequin, C=Color, P=Design]"
+                    f"[M=Mannequin, C=Color, P=Design, L=Light]"
                 )
             else:
                 ms = self.wardrobe.mannequin_shirt
                 pat_lbl = GARMENT_PATTERN_MAP[ms.pattern_key]
                 mode_info = (
                     f"MANNEQUIN ({ms.style.label} | {ms.palette_name}, {pat_lbl}) "
-                    f"[M=Rack, T=Style, C=Color, P=Design]"
+                    f"[M=Rack, T=Style, C=Color, P=Design, L=Light]"
                 )
             self.set_title(
                 f"P10 {mode_info} | {c['particles']} pts, {c['total']} cstr | "

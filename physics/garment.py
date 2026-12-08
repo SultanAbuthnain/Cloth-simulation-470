@@ -30,7 +30,7 @@ class TShirtCloth:
         front_color: tuple[float, float, float] | None = None,
         back_color: tuple[float, float, float] | None = None,
         palette_idx: int = 0,
-        pattern_key: str = "chest_stripe",
+        pattern_key: str = "atelier",
         name: str = "Shirt 1",
         mode: str = "rack",
         hanger_x: float = 0.0,
@@ -317,7 +317,8 @@ class TShirtCloth:
                 u_val = 0.75 + 0.25 * ((c_idx - (sc + tw - 1)) / sc)
                 v_val = 0.32 * (r_idx / max(sr - 1, 1))
             else:
-                u_val = 0.25 + 0.50 * ((c_idx - sc) / max(tw - 1, 1))
+                # Linear in physical X using c_phi (c_phi=-1 -> 0.25, c_phi=+1 -> 0.75)
+                u_val = 0.25 + 0.50 * (0.5 * (1.0 + float(c_phi[c_idx - sc])))
                 v_val = r_idx / max(th - 1, 1)
             return float(u_val), float(v_val)
 

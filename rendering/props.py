@@ -14,7 +14,7 @@ from common import (
     translate,
     xform,
 )
-from config import RACK_HALF_W, RACK_ROD_Y
+from config import RACK_HALF_W, RACK_ROD_Y, STUDIO_SPHERE_CENTER, STUDIO_SPHERE_RADIUS
 from physics.collisions import MannequinProfile
 from rendering.mesh import ClothMeshGeometry
 
@@ -130,7 +130,7 @@ def _loft_arm(
     u0 = tangents[0]
     ref0 = np.array([0.0, 0.0, 1.0])
     e1_0 = normalize(np.cross(ref0, u0))
-    e2_0 = np.cross(u0, e1_0)
+    e2_0 = np.cross(e1_0, u0)
     for k in range(3, 0, -1):
         ang = k * (np.pi / 2.0) / 4.0
         c_cap = centers[0] - np.sin(ang) * r0 * u0
@@ -140,13 +140,13 @@ def _loft_arm(
     # Main arm rings
     for c_pt, rad, u in zip(centers, radii, tangents):
         e1 = normalize(np.cross(np.array([0.0, 0.0, 1.0]), u))
-        e2 = np.cross(u, e1)
+        e2 = np.cross(e1, u)
         rings.append(c_pt + rad * (ct[:, None] * e1 + st[:, None] * e2))
 
     # Wrist rounded end
     u_end = tangents[-1]
     e1_e = normalize(np.cross(np.array([0.0, 0.0, 1.0]), u_end))
-    e2_e = np.cross(u_end, e1_e)
+    e2_e = np.cross(e1_e, u_end)
     for k in range(1, 3):
         ang = k * (np.pi / 2.0) / 3.0
         c_cap = centers[-1] + np.sin(ang) * r2 * u_end
@@ -200,69 +200,138 @@ def _loft_leg(side: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return merge(leg_mesh, foot_arch, toe_cap)
 
 
+def make_studio_cyclorama_mesh() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Build a seamless floor-cove-wall studio cyclorama with exact C1 analytical normals."""
+    profile_yz: list[tuple[float, float, float, float]] = []  # (y, z, ny, nz)
+
+    # Flat studio floor from front (+14) back to cove tangent (-1.8)
+    for z in np.linspace(14.0, -1.8, 22):
+        profile_yz.append((0.0, float(z), 1.0, 0.0))
+
+    # Smooth quarter-circle cove (radius R=2.8) from floor to back wall
+    r_cove = 2.8
+    z_center = -1.8
+    y_center = r_cove
+    for phi in np.linspace(0.0, np.pi * 0.5, 34)[1:-1]:
+        s, c = float(np.sin(phi)), float(np.cos(phi))
+        y = y_center - r_cove * c
+        z = z_center - r_cove * s
+        profile_yz.append((y, z, c, s))
+
+    # Seamless vertical cyclorama wall from y=2.8 up to y=15.0 at z=-4.6
+    for y in np.linspace(r_cove, 15.0, 22):
+        profile_yz.append((float(y), z_center - r_cove, 0.0, 1.0))
+
+    xs = np.linspace(-18.0, 18.0, 32)
+    nx = len(xs)
+    np_pts = len(profile_yz)
+
+    pos = np.zeros((nx * np_pts, 3), dtype=np.float64)
+    nrm = np.zeros((nx * np_pts, 3), dtype=np.float64)
+    for ix, x in enumerate(xs):
+        base = ix * np_pts
+        for ip, (y, z, ny, nz) in enumerate(profile_yz):
+            pos[base + ip] = (x, y, z)
+            nrm[base + ip] = (0.0, ny, nz)
+
+    tris: list[tuple[int, int, int]] = []
+    for ix in range(nx - 1):
+        b0 = ix * np_pts
+        b1 = (ix + 1) * np_pts
+        for ip in range(np_pts - 1):
+            i00, i10 = b0 + ip, b1 + ip
+            i01, i11 = b0 + ip + 1, b1 + ip + 1
+            tris.append((i00, i10, i11))
+            tris.append((i00, i11, i01))
+
+    return pos, nrm, np.asarray(tris, dtype=np.int32)
+
+
 def make_clothes_rack_meshes() -> tuple[
     tuple[np.ndarray, np.ndarray, np.ndarray],
     tuple[np.ndarray, np.ndarray, np.ndarray],
     tuple[np.ndarray, np.ndarray, np.ndarray],
 ]:
-    """Return (dark_frame_mesh, brass_rod_mesh, white_base_mesh) for the boutique clothes rack."""
-    # Brushed-brass top hanging rod + turned finials
-    rod = _segment_cylinder(
-        (-RACK_HALF_W - 0.15, RACK_ROD_Y, 0.0),
-        (RACK_HALF_W + 0.15, RACK_ROD_Y, 0.0),
-        r=0.042,
+    """Return (rail_bar_mesh, suspension_rods_mesh, studio_sphere_mesh)."""
+    # Sleek minimalist suspended matte-black hanging rail spanning across the studio frame
+    rail_bar_mesh = _segment_cylinder(
+        (-6.80, RACK_ROD_Y, 0.0),
+        (6.80, RACK_ROD_Y, 0.0),
+        r=0.024,
         n=28,
     )
-    fin_l = xform(make_sphere(r=0.062, nlat=14, nlon=24), translate(-RACK_HALF_W - 0.15, RACK_ROD_Y, 0.0))
-    fin_r = xform(make_sphere(r=0.062, nlat=14, nlon=24), translate(RACK_HALF_W + 0.15, RACK_ROD_Y, 0.0))
-    collar_l = xform(make_cylinder(r=0.062, h=0.09, n=24), translate(-RACK_HALF_W, RACK_ROD_Y, 0.0) @ rotate((0, 0, 1), 90))
-    collar_r = xform(make_cylinder(r=0.062, h=0.09, n=24), translate(RACK_HALF_W, RACK_ROD_Y, 0.0) @ rotate((0, 0, 1), 90))
-    brass_rod_mesh = merge(rod, fin_l, fin_r, collar_l, collar_r)
 
-    # Matte charcoal-steel twin A-frame side uprights
-    dark_parts = []
+    # Thin vertical ceiling suspension wires/rods & precision collars at +-RACK_HALF_W
+    rod_parts = []
     for side in (-1.0, 1.0):
         x = side * RACK_HALF_W
-        dark_parts.append(_segment_cylinder((x, 0.09, -0.22), (x, RACK_ROD_Y, 0.0), r=0.036, n=20))
-        dark_parts.append(_segment_cylinder((x, 0.09, 0.22), (x, RACK_ROD_Y, 0.0), r=0.036, n=20))
-        dark_parts.append(_segment_cylinder((x, 0.72, -0.18), (x, 0.72, 0.18), r=0.024, n=16))
-        dark_parts.append(xform(make_sphere(r=0.052, nlat=12, nlon=20), translate(x, RACK_ROD_Y, 0.0)))
-    dark_frame_mesh = merge(*dark_parts)
+        rod_parts.append(_segment_cylinder((x, RACK_ROD_Y, 0.0), (x, 8.5, 0.0), r=0.013, n=16))
+        rod_parts.append(
+            _segment_cylinder((x - 0.030, RACK_ROD_Y, 0.0), (x + 0.030, RACK_ROD_Y, 0.0), r=0.032, n=20)
+        )
+    suspension_rods_mesh = merge(*rod_parts)
 
-    # Clean white architectural plinth / bottom shelf & sled feet
-    plinth = xform(make_cube((2.0 * RACK_HALF_W + 0.24, 0.075, 0.92)), translate(0.0, 0.048, 0.0))
-    foot_l = xform(make_cube((0.16, 0.095, 1.15)), translate(-RACK_HALF_W, 0.048, 0.0))
-    foot_r = xform(make_cube((0.16, 0.095, 1.15)), translate(RACK_HALF_W, 0.048, 0.0))
-    white_base_mesh = merge(plinth, foot_l, foot_r)
-    return dark_frame_mesh, brass_rod_mesh, white_base_mesh
+    # Architectural matte-charcoal sphere prop resting on the studio floor
+    studio_sphere_mesh = xform(
+        make_sphere(r=STUDIO_SPHERE_RADIUS, nlat=40, nlon=72),
+        translate(*STUDIO_SPHERE_CENTER),
+    )
+    return rail_bar_mesh, suspension_rods_mesh, studio_sphere_mesh
 
 
 def make_hanger_meshes() -> tuple[
     tuple[np.ndarray, np.ndarray, np.ndarray], tuple[np.ndarray, np.ndarray, np.ndarray]
 ]:
-    """Return (hook_mesh, wood_mesh) centered at hook (0, 0, 0) tucked snugly inside the collar."""
-    # Curved wire hook wrapping OVER the rack rod and dropping straight into the collar
+    """Return (hook_mesh, wood_body_mesh) for the sculpted matte-black boutique hanger."""
+    # Slender curved matte-black wire hook wrapping over the suspended rail (r=0.024)
     hook_pts = []
-    for deg in np.linspace(-35.0, 200.0, 12):
+    for deg in np.linspace(-30.0, 215.0, 16):
         rad = np.radians(deg)
-        hook_pts.append((0.048 * np.cos(rad), 0.015 + 0.048 * np.sin(rad), 0.0))
+        hook_pts.append((0.038 * np.cos(rad), 0.008 + 0.038 * np.sin(rad), 0.0))
     hook_parts = [
-        _segment_cylinder(hook_pts[i], hook_pts[i + 1], r=0.012, n=10)
+        _segment_cylinder(hook_pts[i], hook_pts[i + 1], r=0.010, n=10)
         for i in range(len(hook_pts) - 1)
     ]
-    hook_parts.append(xform(make_sphere(r=0.013, nlat=8, nlon=12), translate(*hook_pts[0])))
-    hook_parts.append(_segment_cylinder((0.0, -0.02, 0.0), (0.0, -0.225, 0.0), r=0.013, n=12))
+    hook_parts.append(xform(make_sphere(r=0.011, nlat=8, nlon=12), translate(*hook_pts[0])))
+    hook_parts.append(_segment_cylinder((0.0, -0.024, 0.0), (0.0, -0.165, 0.0), r=0.011, n=12))
     hook_mesh = merge(*hook_parts)
 
-    # Contoured wooden hanger body tucked cleanly inside the T-shirt shoulders
-    boss = xform(make_sphere(r=1.0, nlat=10, nlon=16), translate(0.0, -0.225, 0.0) @ scale(0.032, 0.022, 0.020))
-    arm_l = _segment_cylinder((0.0, -0.225, 0.0), (-0.30, -0.365, 0.0), r=0.016, n=14)
-    arm_r = _segment_cylinder((0.0, -0.225, 0.0), (0.30, -0.365, 0.0), r=0.016, n=14)
-    tip_l = xform(make_sphere(r=0.017, nlat=10, nlon=14), translate(-0.30, -0.365, 0.0))
-    tip_r = xform(make_sphere(r=0.017, nlat=10, nlon=14), translate(0.30, -0.365, 0.0))
-    crossbar = _segment_cylinder((-0.29, -0.365, 0.0), (0.29, -0.365, 0.0), r=0.012, n=12)
-    wood_mesh = merge(boss, arm_l, arm_r, tip_l, tip_r, crossbar)
-    return hook_mesh, wood_mesh
+    # Sculpted flattened wishbone wooden hanger body arching cleanly inside collar & shoulders
+    # Centerline spans x in [-0.285, +0.285] so collar peak (-0.165) shows in neckline while arms
+    # stay safely below shoulder seams without poking through cloth.
+    n_arc = 29
+    xs = np.linspace(-0.285, 0.285, n_arc)
+    u_abs = np.abs(xs) / 0.285
+    ys = -0.165 - 0.190 * (u_abs ** 1.32)
+    centers = np.column_stack([xs, ys, np.zeros_like(xs)])
+
+    # Flattened sculpted cross-section (thicker vertical blade in center, tapered rounded wings)
+    n_seg = 16
+    theta = np.linspace(0.0, 2.0 * np.pi, n_seg, endpoint=False)
+    ct, st = np.cos(theta), np.sin(theta)
+    rings: list[np.ndarray] = []
+
+    for i in range(n_arc):
+        if i == 0:
+            t_vec = normalize(centers[1] - centers[0])
+        elif i == n_arc - 1:
+            t_vec = normalize(centers[-1] - centers[-2])
+        else:
+            t_vec = normalize(centers[i + 1] - centers[i - 1])
+        # Ortho frame around tangent in XY plane
+        up_perp = np.array([-t_vec[1], t_vec[0], 0.0], dtype=float)
+        z_perp = np.array([0.0, 0.0, 1.0], dtype=float)
+        peak_weight = float(np.exp(-((xs[i] / 0.085) ** 2)))
+        r_v = 0.020 + 0.014 * peak_weight - 0.004 * u_abs[i]
+        r_z = 0.013 + 0.004 * peak_weight
+        rings.append(centers[i] + (r_v * ct[:, None]) * up_perp + (r_z * st[:, None]) * z_perp)
+
+    wood_body_mesh = _loft_closed_rings(
+        rings,
+        cap_bottom=centers[0] - np.array([0.012, 0.006, 0.0]),
+        cap_top=centers[-1] + np.array([0.012, -0.006, 0.0]),
+    )
+    return hook_mesh, wood_body_mesh
 
 
 def make_hanger_mesh() -> tuple[np.ndarray, np.ndarray, np.ndarray]:

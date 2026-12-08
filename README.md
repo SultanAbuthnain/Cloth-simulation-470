@@ -1,6 +1,6 @@
 # COMP470 Project P10 — Real-Time Cloth Simulation
 
-Modular Python + OpenGL 3.3 (`glfw`, `moderngl`, `numpy`, `common.py`) cloth simulation featuring an interactive **Clothes Rack** with three movable/removable colored T-shirts on a white studio base, a switchable **Mannequin** display (`M`) with changeable T-shirt styles, and the classic benchmarkable cloth solver.
+Modular Python + OpenGL 3.3 (`glfw`, `moderngl`, `numpy`, `Pillow`, `common.py`) cloth simulation featuring an interactive **Clothes Rack** with three movable/removable graphic T-shirts suspended in a warm terracotta studio cyclorama, real-time PCF soft shadow-mapped 3-point lighting (`L`), a switchable **Mannequin** display (`M`) with changeable T-shirt styles, and the classic benchmarkable cloth solver.
 
 ## Project Structure
 
@@ -15,11 +15,12 @@ project_cg/
 │   ├── constraints.py         # ConstraintSystem (structural, shear, bend, seam + Jacobi delta solver)
 │   └── collisions.py          # CollisionSystem & BodyCollider (sphere, capsule, floor + friction)
 ├── rendering/
-│   ├── cloth_shader.py        # TexturedClothProgram & TexturedClothMesh (matte cotton + patterns)
+│   ├── cloth_shader.py        # Shadow-mapped ACES Filmic cotton shader & dynamic VBO
 │   ├── mesh.py                # ClothMeshGeometry (static triangle indices & area-weighted normals)
-│   ├── props.py               # Procedural 3D boutique rack, hangers, and full-body mannequin
-│   ├── renderer.py            # WardrobeRenderer (white base, rack, mannequin) & SceneRenderer
-│   └── textures.py            # Pure-NumPy procedural fabric weave & 5 T-shirt design masks
+│   ├── props.py               # Studio cyclorama, suspended matte-black rail, hangers, sphere, mannequin
+│   ├── renderer.py            # WardrobeRenderer (2-pass shadow-mapped studio & mannequin) & SceneRenderer
+│   ├── studio_shader.py       # 2048x2048 PCF shadow pass & 3-point ACES Filmic studio shader
+│   └── textures.py            # High-res Pillow+NumPy T-shirt graphics (ATELIER, RACE CLUB 01, ARCHIVE)
 ├── interaction/
 │   ├── picker.py              # ClothPicker (ray-particle pick & camera-plane drag)
 │   └── wardrobe.py            # WardrobeController (move/remove/rehang shirts, M toggle, style/color)
@@ -55,7 +56,8 @@ python main.py --benchmark --frames 300
   - *On Rack:* Grab hanger/shoulders to slide along the rack, pull away from the rod to **remove** it onto the white floor, move it around, and bring it back to the rod (green snap ring) to **rehang** it; grab the lower fabric to tug it.
   - *On Mannequin:* Tug and drape the worn T-shirt smoothly along a camera-facing plane.
 - **Left-drag background / Right-drag:** Orbit camera | **Scroll:** Zoom
-- **`C` / `P`:** Cycle color palette (`C`) and T-shirt design pattern (`P`) in **both** Rack and Mannequin modes
+- **`C` / `P`:** Cycle color palette (`C`) and T-shirt design pattern (`P`: `Atelier Globe`, `Race Club 01`, `Archive Minimal`, `Studio Stripes`, `Raglan Colorblock`) in **both** Rack and Mannequin modes
+- **`L`:** Cycle studio lighting & cyclorama mood (`Terracotta Editorial`, `Golden Hour`, `Gallery White`)
 - **Rack shortcuts:** `1`/`2`/`3` select shirt, `U` remove/rehang selected shirt, `Left`/`Right` arrows slide along rod
 - **Mannequin shortcuts:** `T` cycle T-shirt style (`Crew-Neck`, `V-Neck`, `Long-Sleeve`, `Tank Top`), `1`–`4` pick style directly
 - **`W`:** Toggle wind | **`R`:** Reset | **`Space`:** Pause / Resume | **`Esc`:** Quit

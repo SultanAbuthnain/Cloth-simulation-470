@@ -101,7 +101,7 @@ TSHIRT_STYLES: list[TShirtStyle] = [
 
 TSHIRT_STYLE_MAP: dict[str, TShirtStyle] = {s.key: s for s in TSHIRT_STYLES}
 
-# Curated color palettes: (name, primary_rgb, accent_rgb, detail_rgb, back_rgb)
+# Curated editorial color palettes: (name, primary_rgb, ink_primary_rgb, ink_accent_rgb, interior_rgb)
 GARMENT_PALETTES: list[
     tuple[
         str,
@@ -111,21 +111,21 @@ GARMENT_PALETTES: list[
         tuple[float, float, float],
     ]
 ] = [
-    ("Sunset Orange", (0.93, 0.42, 0.12), (0.97, 0.94, 0.88), (0.16, 0.18, 0.24), (0.15, 0.45, 0.92)),
-    ("Emerald Forest", (0.11, 0.56, 0.45), (0.95, 0.93, 0.88), (0.09, 0.20, 0.18), (0.82, 0.36, 0.28)),
-    ("Crimson Berry", (0.78, 0.16, 0.28), (0.97, 0.94, 0.90), (0.18, 0.10, 0.14), (0.20, 0.40, 0.78)),
-    ("Ocean Navy", (0.14, 0.27, 0.52), (0.94, 0.88, 0.74), (0.08, 0.13, 0.24), (0.88, 0.52, 0.20)),
-    ("Sage Olive", (0.38, 0.48, 0.34), (0.94, 0.92, 0.85), (0.18, 0.22, 0.16), (0.30, 0.38, 0.55)),
-    ("Charcoal Noir", (0.19, 0.21, 0.25), (0.88, 0.84, 0.76), (0.85, 0.44, 0.18), (0.64, 0.68, 0.74)),
-    ("Sandstone Cream", (0.86, 0.80, 0.70), (0.22, 0.28, 0.38), (0.58, 0.28, 0.18), (0.28, 0.40, 0.58)),
+    ("Warm Oat Cream", (0.83, 0.77, 0.69), (0.17, 0.16, 0.15), (0.74, 0.34, 0.22), (0.66, 0.60, 0.53)),
+    ("Acid Charcoal", (0.21, 0.22, 0.24), (0.94, 0.92, 0.89), (0.84, 0.34, 0.22), (0.14, 0.15, 0.17)),
+    ("Mineral Sage", (0.48, 0.51, 0.45), (0.95, 0.94, 0.91), (0.88, 0.66, 0.53), (0.36, 0.39, 0.34)),
+    ("Deep Espresso", (0.26, 0.19, 0.16), (0.94, 0.89, 0.82), (0.86, 0.48, 0.28), (0.18, 0.13, 0.11)),
+    ("Slate Indigo", (0.22, 0.29, 0.39), (0.94, 0.93, 0.89), (0.88, 0.52, 0.30), (0.15, 0.20, 0.28)),
+    ("Terracotta Clay", (0.66, 0.34, 0.24), (0.96, 0.93, 0.88), (0.17, 0.16, 0.15), (0.50, 0.25, 0.18)),
+    ("Chalk Ivory", (0.92, 0.90, 0.86), (0.15, 0.16, 0.19), (0.20, 0.46, 0.39), (0.76, 0.74, 0.70)),
 ]
 
 GARMENT_PATTERNS: list[tuple[str, str]] = [
-    ("chest_stripe", "Breton Stripes"),
-    ("graphic_emblem", "Geometric Emblem"),
-    ("colorblock", "Color-Block Raglan"),
-    ("varsity", "Varsity Bands"),
-    ("heather_solid", "Heather Knit"),
+    ("atelier", "Atelier Globe"),
+    ("race_club", "Race Club 01"),
+    ("archive", "Archive Minimal"),
+    ("breton_stripe", "Studio Stripes"),
+    ("colorblock", "Raglan Colorblock"),
 ]
 
 GARMENT_PATTERN_MAP: dict[str, str] = dict(GARMENT_PATTERNS)
@@ -133,17 +133,96 @@ GARMENT_PATTERN_MAP: dict[str, str] = dict(GARMENT_PATTERNS)
 # Three distinct colored & patterned shirts placed on the clothes rack:
 # (name, palette_idx, pattern_key, initial_x)
 RACK_SHIRT_PRESETS: list[tuple[str, int, str, float]] = [
-    ("Shirt 1", 0, "chest_stripe", -2.1),
-    ("Shirt 2", 1, "graphic_emblem", 0.0),
-    ("Shirt 3", 2, "colorblock", 2.1),
+    ("Shirt 1", 0, "atelier", -2.00),
+    ("Shirt 2", 1, "race_club", -0.05),
+    ("Shirt 3", 2, "archive", 1.90),
 ]
 
 MANNEQUIN_COLORS: list[tuple[str, tuple[float, float, float], tuple[float, float, float]]] = [
     (name, primary, back) for name, primary, _, _, back in GARMENT_PALETTES
 ]
 
-# Clothes rack dimensions
-RACK_ROD_Y = 4.20
+# Clothes rack & architectural studio prop dimensions
+RACK_ROD_Y = 3.15
 RACK_ROD_Z = 0.0
-RACK_HALF_W = 3.40
-RACK_HANG_LIMIT_X = 2.95
+RACK_HALF_W = 4.60
+RACK_HANG_LIMIT_X = 2.55
+
+STUDIO_SPHERE_CENTER: tuple[float, float, float] = (3.05, 0.56, -0.35)
+STUDIO_SPHERE_RADIUS = 0.56
+
+
+@dataclass(frozen=True)
+class LightingPreset:
+    """Studio cyclorama and 3-point softbox lighting preset."""
+
+    name: str
+    clear_color: tuple[float, float, float]
+    cyc_color: tuple[float, float, float]
+    key_dir: tuple[float, float, float]
+    key_col: tuple[float, float, float]
+    fill_dir: tuple[float, float, float]
+    fill_col: tuple[float, float, float]
+    rim_dir: tuple[float, float, float]
+    rim_col: tuple[float, float, float]
+    ambient_sky: tuple[float, float, float]
+    ambient_ground: tuple[float, float, float]
+    shadow_strength: float
+    pool_center: tuple[float, float, float]
+    pool_gain: float
+    vignette: float
+
+
+LIGHTING_PRESETS: list[LightingPreset] = [
+    LightingPreset(
+        name="Terracotta Editorial",
+        clear_color=(0.44, 0.24, 0.16),
+        cyc_color=(0.69, 0.42, 0.30),
+        key_dir=(0.48, 0.72, 0.52),
+        key_col=(1.42, 1.32, 1.22),
+        fill_dir=(-0.65, 0.24, 0.55),
+        fill_col=(0.42, 0.29, 0.23),
+        rim_dir=(-0.22, 0.80, -0.56),
+        rim_col=(0.46, 0.38, 0.34),
+        ambient_sky=(0.24, 0.18, 0.15),
+        ambient_ground=(0.20, 0.11, 0.08),
+        shadow_strength=0.68,
+        pool_center=(0.6, 1.3, -0.6),
+        pool_gain=0.22,
+        vignette=0.38,
+    ),
+    LightingPreset(
+        name="Golden Hour",
+        clear_color=(0.38, 0.19, 0.13),
+        cyc_color=(0.60, 0.33, 0.23),
+        key_dir=(0.62, 0.54, 0.56),
+        key_col=(1.55, 1.28, 1.05),
+        fill_dir=(-0.68, 0.22, 0.48),
+        fill_col=(0.34, 0.22, 0.19),
+        rim_dir=(-0.30, 0.78, -0.55),
+        rim_col=(0.56, 0.40, 0.30),
+        ambient_sky=(0.22, 0.15, 0.13),
+        ambient_ground=(0.18, 0.09, 0.07),
+        shadow_strength=0.76,
+        pool_center=(0.9, 1.1, -0.8),
+        pool_gain=0.28,
+        vignette=0.45,
+    ),
+    LightingPreset(
+        name="Gallery White",
+        clear_color=(0.80, 0.80, 0.81),
+        cyc_color=(0.92, 0.91, 0.89),
+        key_dir=(0.45, 0.78, 0.50),
+        key_col=(1.32, 1.31, 1.29),
+        fill_dir=(-0.62, 0.28, 0.58),
+        fill_col=(0.45, 0.47, 0.50),
+        rim_dir=(-0.20, 0.82, -0.54),
+        rim_col=(0.42, 0.44, 0.48),
+        ambient_sky=(0.26, 0.27, 0.28),
+        ambient_ground=(0.21, 0.20, 0.19),
+        shadow_strength=0.58,
+        pool_center=(0.2, 1.5, -0.4),
+        pool_gain=0.14,
+        vignette=0.22,
+    ),
+]

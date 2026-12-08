@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from config import RACK_HALF_W, RACK_ROD_Y
+from config import RACK_HALF_W, RACK_ROD_Y, STUDIO_SPHERE_CENTER, STUDIO_SPHERE_RADIUS
 
 
 def _pchip_slopes(x: np.ndarray, y: np.ndarray) -> np.ndarray:
@@ -499,9 +499,10 @@ def make_mannequin_collider() -> BodyCollider:
 
 
 def make_rack_collider() -> BodyCollider:
-    """Create a BodyCollider for the white floor and clothes rack uprights."""
+    """Create a BodyCollider for the studio floor, architectural sphere, and suspension rods."""
     capsules = [
-        ((-RACK_HALF_W, 0.0, 0.0), (-RACK_HALF_W, RACK_ROD_Y + 0.04, 0.0), 0.05, 0.05),
-        ((RACK_HALF_W, 0.0, 0.0), (RACK_HALF_W, RACK_ROD_Y + 0.04, 0.0), 0.05, 0.05),
+        ((-RACK_HALF_W, RACK_ROD_Y, 0.0), (-RACK_HALF_W, 8.0, 0.0), 0.025, 0.025),
+        ((RACK_HALF_W, RACK_ROD_Y, 0.0), (RACK_HALF_W, 8.0, 0.0), 0.025, 0.025),
     ]
-    return BodyCollider(tapered_capsules=capsules, margin=0.02, body_friction=0.35)
+    spheres = [(STUDIO_SPHERE_CENTER, STUDIO_SPHERE_RADIUS)]
+    return BodyCollider(spheres=spheres, tapered_capsules=capsules, margin=0.02, body_friction=0.35)
