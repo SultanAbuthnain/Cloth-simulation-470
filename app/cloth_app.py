@@ -30,19 +30,10 @@ class ClothApp(App):
             self.sim = self.picker = None
             self.wardrobe = WardrobeController(mode=mode, jacobi_iters=iters, wind_enabled=wind)
             self.renderer = WardrobeRenderer(self.ctx, self.wardrobe.shirts, self.wardrobe.mannequin_shirt)
-            self.orbit = self._orbit_for_wardrobe(self.wardrobe.mode)
+            self.orbit = self._wardrobe_orbit(self.wardrobe.mode)
 
         self.fixed_dt, self.paused, self.accum, self.orbiting = 1.0 / 60.0, False, 0.0, False
-        self._last_sim_ms, self._last_frame_start = 0.0, time.perf_counter()
-        self._print_startup_info()
-
-    @staticmethod
-    def _orbit_for_wardrobe(mode: str) -> Orbit:
-        if mode == "mannequin":
-            return Orbit(dist=5.4, yaw=0.22, pitch=0.11, target=(0.0, 2.05, 0.0))
-        return Orbit(dist=6.9, yaw=-0.16, pitch=0.12, target=(0.25, 2.00, -0.10))
-
-    def _print_startup_info(self) -> None:
+        self._sim_ms, self._frame_t0 = 0.0, time.perf_counter()
         if self.app_mode == "classic":
             c = self.sim.counts
             print(f"P10 CLASSIC | {self.sim.grid_w}x{self.sim.grid_h} | {c['particles']} pts | {c['total']} cstr")
@@ -50,6 +41,12 @@ class ClothApp(App):
             c = self.wardrobe.active_counts()
             print(f"P10 {self.wardrobe.mode.upper()} | {c['particles']} pts | {c['total']} cstr | iters={self.wardrobe.jacobi_iters}")
             print("Keys: M=Mode | C=Color | P=Design | L=Light | 1-3/U/Arrows=Rack | T/1-4=Style | W=Wind | R=Reset | Space=Pause")
+
+    @staticmethod
+    def _wardrobe_orbit(mode: str) -> Orbit:
+        if mode == "mannequin":
+            return Orbit(dist=5.4, yaw=0.22, pitch=0.11, target=(0.0, 2.05, 0.0))
+        return Orbit(dist=6.9, yaw=-0.16, pitch=0.12, target=(0.25, 2.00, -0.10))
 
     def _proj(self) -> np.ndarray:
         return perspective(45.0, self.aspect, 0.1, 100.0)
@@ -80,57 +77,65 @@ class ClothApp(App):
             return
 
         if key == glfw.KEY_M:
-            self.orbit = self._orbit_for_wardrobe(w.toggle_mode())
+            self.orbit = self._wardrobe_orbit(w.toggle_mode())
             self.profiler.reset()
-        elif key == glfw.KEY_W:
-            print(f"Wind: {'ON' if w.toggle_wind() else 'OFF'}")
-        elif key == glfw.KEY_R:
+            return
+        if key == glfw.KEY_R:
             w.reset()
             self.accum = 0.0
-        elif key == glfw.KEY_SPACE:
+            return
+        if key == glfw.KEY_SPACE:
             self.paused = not self.paused
-        elif key == glfw.KEY_C:
-            print(f"Color palette: {w.cycle_color()}")
-        elif key == glfw.KEY_P:
-            print(f"Design pattern: {w.cycle_pattern()}")
-        elif key == glfw.KEY_L:
-            print(f"Studio lighting: {self.renderer.cycle_lighting_preset()}")
-        elif w.mode == "mannequin":
-            idx = None if key == glfw.KEY_T else (key - glfw.KEY_1 if glfw.KEY_1 <= key <= glfw.KEY_4 else -1)
-            if idx != -1 and (idx is None or idx < len(TSHIRT_STYLES)):
+            return
+
+        actions = {
+            glfw.KEY_W: lambda: f"Wind: {'ON' if w.toggle_wind() else 'OFF'}",
+            glfw.KEY_C: lambda: f"Color palette: {w.cycle_color()}",
+            glfw.KEY_P: lambda: f"Design pattern: {w.cycle_pattern()}",
+            glfw.KEY_L: lambda: f"Studio lighting: {self.renderer.cycle_lighting_preset()}",
+        }
+        if key in actions:
+            print(actions[key]())
+            return
+
+        if w.mode == "mannequin":
+            if key == glfw.KEY_T or glfw.KEY_1 <= key < glfw.KEY_1 + len(TSHIRT_STYLES):
+                idx = None if key == glfw.KEY_T else key - glfw.KEY_1
                 print(f"Mannequin style: {w.cycle_style(idx)}")
                 self.renderer.rebuild_mannequin_cloth(w.mannequin_shirt)
-        elif w.mode == "rack":
-            if glfw.KEY_1 <= key <= glfw.KEY_3:
-                w.selected_shirt = key - glfw.KEY_1
-                s = w.shirts[w.selected_shirt]
-                print(f"Selected: {s.name} ({s.palette_name} / {GARMENT_PATTERN_MAP[s.pattern_key]})")
-            elif key == glfw.KEY_U:
-                w.toggle_hang_selected()
+            return
+
+        if glfw.KEY_1 <= key <= glfw.KEY_3:
+            w.selected_shirt = key - glfw.KEY_1
+            s = w.shirts[w.selected_shirt]
+            print(f"Selected: {s.name} ({s.palette_name} / {GARMENT_PATTERN_MAP[s.pattern_key]})")
+        elif key == glfw.KEY_U:
+            w.toggle_hang_selected()
 
     def on_button(self, button: int, pressed: bool) -> None:
-        if button == glfw.MOUSE_BUTTON_LEFT:
-            if pressed:
-                ro, rd = self._mouse_ray()
-                pn = normalize(self.orbit.eye() - self.orbit.target)
-                if self.app_mode == "classic":
-                    hit = self.picker.pick(self.sim, ro, rd)
-                    if hit is not None:
-                        self.picker.begin_drag(self.sim, hit, pn)
-                        self.picker.update_drag(self.sim, ro, rd, paused=self.paused)
-                        self.orbiting = False
-                    else:
-                        self.orbiting = True
-                else:
-                    self.orbiting = not self.wardrobe.on_press(ro, rd, pn, paused=self.paused)
-            else:
-                if self.app_mode == "classic" and self.picker.active_idx is not None:
-                    self.picker.end_drag(self.sim)
-                elif self.wardrobe is not None:
-                    self.wardrobe.on_release()
-                self.orbiting = False
-        elif button == glfw.MOUSE_BUTTON_RIGHT:
+        if button == glfw.MOUSE_BUTTON_RIGHT:
             self.orbiting = pressed
+            return
+        if button != glfw.MOUSE_BUTTON_LEFT:
+            return
+        if not pressed:
+            if self.app_mode == "classic" and self.picker.active_idx is not None:
+                self.picker.end_drag(self.sim)
+            elif self.wardrobe is not None:
+                self.wardrobe.on_release()
+            self.orbiting = False
+            return
+
+        ro, rd = self._mouse_ray()
+        pn = normalize(self.orbit.eye() - self.orbit.target)
+        if self.app_mode != "classic":
+            self.orbiting = not self.wardrobe.on_press(ro, rd, pn, paused=self.paused)
+            return
+        hit = self.picker.pick(self.sim, ro, rd)
+        if hit is not None:
+            self.picker.begin_drag(self.sim, hit, pn)
+            self.picker.update_drag(self.sim, ro, rd, paused=self.paused)
+        self.orbiting = hit is None
 
     def on_cursor(self, x: float, y: float, dx: float, dy: float) -> None:
         if glfw.MOUSE_BUTTON_LEFT in self.buttons:
@@ -157,7 +162,7 @@ class ClothApp(App):
                 else:
                     self.wardrobe.step()
                 self.accum -= self.fixed_dt
-        self._last_sim_ms = (time.perf_counter() - t0) * 1000.0
+        self._sim_ms = (time.perf_counter() - t0) * 1000.0
 
     def draw(self) -> None:
         t0 = time.perf_counter()
@@ -172,8 +177,8 @@ class ClothApp(App):
 
         ren_ms = (time.perf_counter() - t0) * 1000.0
         now = time.perf_counter()
-        self.profiler.record(self._last_sim_ms, ren_ms, (now - self._last_frame_start) * 1000.0)
-        self._last_frame_start = now
+        self.profiler.record(self._sim_ms, ren_ms, (now - self._frame_t0) * 1000.0)
+        self._frame_t0 = now
         avg_sim, avg_ren, _, fps = self.profiler.averages()
 
         if self.app_mode == "classic":

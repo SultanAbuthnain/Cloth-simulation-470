@@ -1,4 +1,3 @@
-"""Physics package: cloth grids, 3D T-shirt garments, Jacobi constraints, and collisions."""
 from physics.cloth import ClothSimulation
 from physics.collisions import (
     BodyCollider,

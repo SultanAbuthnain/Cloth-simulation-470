@@ -59,7 +59,7 @@ class TShirtCloth:
         self.wind_enabled = bool(wind_enabled)
         self.wind_dir = normalize((0.15, 0.08, 1.0)).astype(np.float64)
         self.wind_strength = 9.0
-        self.collisions = collider if collider is not None else BodyCollider()
+        self.collisions = collider or BodyCollider()
 
         if mode == "rack":
             self.torso_w, self.torso_h, self.sleeve_rows = 11, 15, 5
@@ -115,7 +115,7 @@ class TShirtCloth:
             pt = np.linspace(np.pi, 0.0, tw - 2)
             c_pt, s_pt = np.cos(pt), np.sin(pt)
             for r in range(ah):
-                bl = r / max(ah, 1)
+                bl = r / ah
                 if prof is not None:
                     rx_m, rz_m, z0_m, *_ = prof.eval_torso(y_base[r])
                     rx_t = (1.0 - bl) * 0.285 + bl * (max(float(rx_m), 0.305) + 0.072)
@@ -130,7 +130,6 @@ class TShirtCloth:
                     coords_f[r, col, 2], coords_b[r, col, 2] = z0_m + dz, z0_m - dz
 
         if sc > 0:
-            arm_prof = MannequinProfile()
             psi = np.linspace(0.0, np.pi, sr)
             c_psi, s_psi = np.cos(psi), np.sin(psi)
             v_vert = np.array([0.0, -1.0, 0.0], dtype=np.float64)
@@ -140,11 +139,12 @@ class TShirtCloth:
                 ex_out = float(np.min(coords_f[:sr, ec, 0]) if side == -1 else np.max(coords_f[:sr, ec, 0]))
                 root = np.array([ex_out, 0.5 * (float(coords_f[0, ec, 1]) + float(coords_f[sr - 1, ec, 1])), 0.0])
 
-                if self.mode == "mannequin":
-                    ua, eb, *_ = arm_prof.upper_arm_left if side == -1 else arm_prof.upper_arm_right
-                    _, wr, *_ = arm_prof.forearm_left if side == -1 else arm_prof.forearm_right
-                    u_up, u_fo = normalize(np.asarray(eb) - np.asarray(ua)), normalize(np.asarray(wr) - np.asarray(eb))
-                    up_len, r_base, taper = float(np.linalg.norm(np.asarray(eb) - np.asarray(ua))), 0.175, (0.34 if sc >= 6 else 0.22)
+                if prof is not None:
+                    ua, eb, *_ = prof.upper_arm_left if side == -1 else prof.upper_arm_right
+                    _, wr, *_ = prof.forearm_left if side == -1 else prof.forearm_right
+                    v_up = np.asarray(eb) - np.asarray(ua)
+                    u_up, u_fo = normalize(v_up), normalize(np.asarray(wr) - np.asarray(eb))
+                    up_len, r_base, taper = float(np.linalg.norm(v_up)), 0.175, (0.34 if sc >= 6 else 0.22)
                 else:
                     ang = np.radians(52.0)
                     u_up = u_fo = np.array([side * np.cos(ang), -np.sin(ang), 0.0], dtype=np.float64)
@@ -207,10 +207,10 @@ class TShirtCloth:
 
         def cell_uv(ri: int, ci: int):
             if sc > 0 and ci < sc:
-                return float(0.25 * (ci / sc)), float(0.32 * (ri / max(sr - 1, 1)))
+                return float(0.25 * (ci / sc)), float(0.32 * (ri / (sr - 1)))
             if sc > 0 and ci >= sc + tw:
-                return float(0.75 + 0.25 * ((ci - (sc + tw - 1)) / sc)), float(0.32 * (ri / max(sr - 1, 1)))
-            return float(0.25 + 0.50 * (0.5 * (1.0 + float(c_phi[ci - sc])))), float(ri / max(th - 1, 1))
+                return float(0.75 + 0.25 * ((ci - (sc + tw - 1)) / sc)), float(0.32 * (ri / (sr - 1)))
+            return float(0.25 + 0.50 * (0.5 * (1.0 + float(c_phi[ci - sc])))), float(ri / (th - 1))
 
         for r in range(ht):
             for c in range(wt):
@@ -233,7 +233,6 @@ class TShirtCloth:
                     uv_l.append(cell_uv(r, c))
                     fw_l.append(0.0)
 
-        self._f_id, self._b_id = f_id, b_id
         self._base_rest_pos = np.asarray(pos_l, dtype=np.float64)
         self.uvs = np.asarray(uv_l, dtype=np.float32)
         self.front_weights = np.asarray(fw_l, dtype=np.float32)
@@ -280,8 +279,14 @@ class TShirtCloth:
             layer_thickness=0.065 if self.mode == "rack" else 0.050,
             friction=0.35 if self.mode == "rack" else 0.30,
         )
-        self._rack_pin_indices, self._rack_pin_offsets = self._compute_rack_pins()
-        self._mannequin_pin_indices = self._compute_mannequin_pins()
+        rack_pins = list(dict.fromkeys(int(pid[0, c]) for c in range(sc, sc + tw) for pid in (f_id, b_id) if pid[0, c] >= 0))
+        self._rack_pin_indices = np.asarray(rack_pins, dtype=np.int32)
+        self._rack_pin_offsets = self._base_rest_pos[self._rack_pin_indices] - self.hanger_pos
+
+        mid = sc + tw // 2
+        rngs = (range(mid - 1, sc - 1, -1), range(mid + 1, sc + tw), range(sc, mid), range(sc + tw - 1, mid, -1))
+        m_pins = list(dict.fromkeys(v for pid in (f_id, b_id) for rng in rngs if (v := next((int(pid[0, c]) for c in rng if pid[0, c] >= 0), -1)) >= 0))
+        self._mannequin_pin_indices = np.asarray(m_pins, dtype=np.int32)
         self._apply_mode_pins()
         self.compute_normals()
 
@@ -335,29 +340,6 @@ class TShirtCloth:
         keys = lo.astype(np.int64) * self.num_particles + hi
         _, first = np.unique(keys, return_index=True)
         return lo[first].astype(np.int32), hi[first].astype(np.int32)
-
-    def _compute_rack_pins(self):
-        sc, tw, seen = self.style.sleeve_cols, self.torso_w, []
-        for c in range(sc, sc + tw):
-            for pid in (self._f_id, self._b_id):
-                vid = int(pid[0, c])
-                if vid >= 0 and vid not in seen:
-                    seen.append(vid)
-        idx = np.asarray(seen, dtype=np.int32)
-        return idx, self._base_rest_pos[idx] - self.hanger_pos
-
-    def _compute_mannequin_pins(self) -> np.ndarray:
-        sc, tw, mid, seen = self.style.sleeve_cols, self.torso_w, self.style.sleeve_cols + self.torso_w // 2, []
-        rngs = (range(mid - 1, sc - 1, -1), range(mid + 1, sc + tw), range(sc, mid), range(sc + tw - 1, mid, -1))
-        for pid in (self._f_id, self._b_id):
-            for rng in rngs:
-                for c in rng:
-                    vid = int(pid[0, c])
-                    if vid >= 0:
-                        if vid not in seen:
-                            seen.append(vid)
-                        break
-        return np.asarray(seen, dtype=np.int32)
 
     def _apply_mode_pins(self) -> None:
         self.pinned.fill(False)

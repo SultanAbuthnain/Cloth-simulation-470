@@ -110,8 +110,11 @@ def make_studio_cyclorama_mesh():
         pos[b : b + np_pts, 1:] = pa[:, :2]
         nrm[b : b + np_pts, 1:] = pa[:, 2:]
 
-    tris = [(ix*np_pts + ip, (ix+1)*np_pts + ip, (ix+1)*np_pts + ip + 1) for ix in range(nx - 1) for ip in range(np_pts - 1)]
-    tris += [(ix*np_pts + ip, (ix+1)*np_pts + ip + 1, ix*np_pts + ip + 1) for ix in range(nx - 1) for ip in range(np_pts - 1)]
+    tris = []
+    for ix in range(nx - 1):
+        for ip in range(np_pts - 1):
+            a, b = ix * np_pts + ip, (ix + 1) * np_pts + ip
+            tris += [(a, b, b + 1), (a, b + 1, a + 1)]
     return pos, nrm, np.asarray(tris, dtype=np.int32)
 
 
@@ -156,8 +159,9 @@ def make_mannequin_meshes():
     ct, st = np.cos(th), np.sin(th)
     rx0, rz0, z00, *_ = p.eval_torso(p.y_min)
     t_rings = [np.column_stack([rx0 * np.cos(a) * ct, np.full(48, p.y_min - 0.055 * np.sin(a)), z00 + rz0 * np.cos(a) * st]) for a in np.linspace(3*np.pi/8, np.pi/8, 3)]
-    rxs, rzs, z0s, *_ = p.eval_torso(np.linspace(p.y_min, p.y_max, 50))
-    t_rings += [np.column_stack([rx * ct, np.full(48, y), z0 + rz * st]) for y, rx, rz, z0 in zip(np.linspace(p.y_min, p.y_max, 50), rxs, rzs, z0s)]
+    ys = np.linspace(p.y_min, p.y_max, 50)
+    rxs, rzs, z0s, *_ = p.eval_torso(ys)
+    t_rings += [np.column_stack([rx * ct, np.full(48, y), z0 + rz * st]) for y, rx, rz, z0 in zip(ys, rxs, rzs, z0s)]
     torso = _loft_closed_rings(t_rings, cap_bottom=(0.0, p.y_min - 0.055, z00), cap_top=(0.0, p.y_max, 0.006))
 
     th_h = np.linspace(0.0, 2.0 * np.pi, 40, endpoint=False)
@@ -170,11 +174,9 @@ def make_mannequin_meshes():
         cap_top=(0.0, p.head_y_knots[-1] + 0.012, p.head_z0_knots[-1]),
     )
 
-    arm_l = _loft_arm(p.upper_arm_left[0], p.upper_arm_left[1], p.forearm_left[1], p.upper_arm_left[2], p.upper_arm_left[3], p.forearm_left[3])
-    arm_r = _loft_arm(p.upper_arm_right[0], p.upper_arm_right[1], p.forearm_right[1], p.upper_arm_left[2], p.upper_arm_left[3], p.forearm_left[3])
-    hand_l = xform(make_sphere(1.0, 14, 22), translate(*p.hand_left[0]) @ scale(*p.hand_left[1]))
-    hand_r = xform(make_sphere(1.0, 14, 22), translate(*p.hand_right[0]) @ scale(*p.hand_right[1]))
-    body = merge(torso, head, arm_l, arm_r, hand_l, hand_r, _loft_leg(-1.0), _loft_leg(1.0))
+    arms = [_loft_arm(ua[0], ua[1], fa[1], ua[2], ua[3], fa[3]) for ua, fa in ((p.upper_arm_left, p.forearm_left), (p.upper_arm_right, p.forearm_right))]
+    hands = [xform(make_sphere(1.0, 14, 22), translate(*h[0]) @ scale(*h[1])) for h in (p.hand_left, p.hand_right)]
+    body = merge(torso, head, *arms, *hands, _loft_leg(-1.0), _loft_leg(1.0))
 
     podium = merge(xform(make_cylinder(1.10, 0.05, 48), translate(0.0, 0.025, 0.0)), xform(make_cylinder(0.92, 0.04, 48), translate(0.0, 0.070, 0.0)))
     trim = xform(make_cylinder(0.935, 0.016, 48), translate(0.0, 0.056, 0.0))

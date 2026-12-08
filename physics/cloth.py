@@ -12,7 +12,7 @@ from rendering.mesh import ClothMeshGeometry
 
 class ClothSimulation:
     def __init__(self, config: SimConfig | None = None) -> None:
-        cfg = config if config is not None else SimConfig()
+        cfg = config or SimConfig()
         if cfg.grid_w < 3 or cfg.grid_h < 3:
             raise ValueError("grid_w and grid_h must be at least 3")
 

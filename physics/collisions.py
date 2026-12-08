@@ -8,13 +8,8 @@ from config import RACK_HALF_W, RACK_ROD_Y, STUDIO_SPHERE_CENTER, STUDIO_SPHERE_
 def _pchip_slopes(x: np.ndarray, y: np.ndarray) -> np.ndarray:
     n = len(x)
     d = np.zeros(n, dtype=np.float64)
-    if n < 2:
-        return d
     h = np.diff(x)
     mk = np.diff(y) / h
-    if n == 2:
-        d[:] = mk[0]
-        return d
     for k in range(1, n - 1):
         if mk[k - 1] * mk[k] > 0.0:
             w1, w2 = 2.0 * h[k] + h[k - 1], h[k] + 2.0 * h[k - 1]
@@ -184,9 +179,7 @@ class BodyCollider:
             pos[hi[still], 2] = z02[still] + dz2[still] * sc
 
         if apply_friction:
-            mask = np.zeros(len(pos), dtype=bool)
-            mask[hi] = True
-            self._friction(pos, prev_pos, mask, nrm)
+            self._friction(pos, prev_pos, hi, nrm)
 
     def resolve(self, pos: np.ndarray, prev_pos: np.ndarray, inv_mass: np.ndarray, apply_friction: bool = True) -> None:
         free = inv_mass > 0.0
@@ -197,12 +190,13 @@ class BodyCollider:
             rel = pos - center
             dist = np.linalg.norm(rel, axis=1)
             hit = free & (dist < r_col)
-            if np.any(hit):
-                d = dist[hit, None]
-                nrm = np.where(d > 1e-8, rel[hit] / np.maximum(d, 1e-8), np.array([[0.0, 1.0, 0.0]]))
-                pos[hit] = center + nrm * r_col
-                if apply_friction:
-                    self._friction(pos, prev_pos, hit, nrm)
+            if not np.any(hit):
+                continue
+            d = dist[hit, None]
+            nrm = np.where(d > 1e-8, rel[hit] / np.maximum(d, 1e-8), np.array([[0.0, 1.0, 0.0]]))
+            pos[hit] = center + nrm * r_col
+            if apply_friction:
+                self._friction(pos, prev_pos, hit, nrm)
 
         for a, b, ra, rb in self.tapered_capsules:
             ab = b - a
@@ -215,12 +209,13 @@ class BodyCollider:
             rel = pos - closest
             dist = np.linalg.norm(rel, axis=1)
             hit = free & (dist < r_col)
-            if np.any(hit):
-                d = dist[hit, None]
-                nrm = np.where(d > 1e-8, rel[hit] / np.maximum(d, 1e-8), np.array([[0.0, 0.0, 1.0]]))
-                pos[hit] = closest[hit] + nrm * r_col[hit, None]
-                if apply_friction:
-                    self._friction(pos, prev_pos, hit, nrm)
+            if not np.any(hit):
+                continue
+            d = dist[hit, None]
+            nrm = np.where(d > 1e-8, rel[hit] / np.maximum(d, 1e-8), np.array([[0.0, 0.0, 1.0]]))
+            pos[hit] = closest[hit] + nrm * r_col[hit, None]
+            if apply_friction:
+                self._friction(pos, prev_pos, hit, nrm)
 
         y_min = self.floor_y + self.floor_margin
         fhit = free & (pos[:, 1] < y_min)

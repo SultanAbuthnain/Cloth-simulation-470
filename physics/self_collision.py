@@ -8,9 +8,9 @@ def _safe_nrm(diff: np.ndarray, dist: np.ndarray, fallback: tuple[float, float, 
     return np.where(d > 1e-8, diff / np.maximum(d, 1e-8), np.array([fallback], dtype=np.float64))
 
 
-def _scatter_avg(n: int, ii: np.ndarray, jj: np.ndarray, corr_i: np.ndarray, corr_j: np.ndarray, buf: np.ndarray, inv_cnt: np.ndarray) -> None:
+def _scatter_pairs(n: int, ii: np.ndarray, jj: np.ndarray, ci: np.ndarray, cj: np.ndarray, out: np.ndarray) -> None:
     for ax in range(3):
-        buf[:, ax] = np.bincount(ii, weights=corr_i[:, ax], minlength=n) + np.bincount(jj, weights=corr_j[:, ax], minlength=n)
+        out[:, ax] = np.bincount(ii, weights=ci[:, ax], minlength=n) + np.bincount(jj, weights=cj[:, ax], minlength=n)
 
 
 class SelfCollisionSystem:
@@ -83,17 +83,18 @@ class SelfCollisionSystem:
         if not np.any(hit):
             return
 
-        corr = ((self.opp_min[hit] - sep[hit]) / wsum[hit])[:, None] * n_fb[hit]
-        hf, hb = of[hit], ob[hit]
-        pos[hf] += wf[hit, None] * corr
-        pos[hb] -= wb[hit, None] * corr
+        hf, hb, hn = of[hit], ob[hit], n_fb[hit]
+        hwf, hwb, hwsum = wf[hit], wb[hit], wsum[hit]
+        corr = ((self.opp_min[hit] - sep[hit]) / hwsum)[:, None] * hn
+        pos[hf] += hwf[:, None] * corr
+        pos[hb] -= hwb[:, None] * corr
 
-        vn = np.sum(((pos[hf] - prev_pos[hf]) - (pos[hb] - prev_pos[hb])) * n_fb[hit], axis=1)
+        vn = np.sum(((pos[hf] - prev_pos[hf]) - (pos[hb] - prev_pos[hb])) * hn, axis=1)
         cl = vn < 0.0
         if np.any(cl):
-            dv = (0.5 * vn[cl])[:, None] * n_fb[hit][cl] / wsum[hit][cl, None]
-            prev_pos[hf[cl]] += wf[hit][cl, None] * dv
-            prev_pos[hb[cl]] -= wb[hit][cl, None] * dv
+            dv = (0.5 * vn[cl])[:, None] * hn[cl] / hwsum[cl, None]
+            prev_pos[hf[cl]] += hwf[cl, None] * dv
+            prev_pos[hb[cl]] -= hwb[cl, None] * dv
 
     def resolve(self, pos: np.ndarray, prev_pos: np.ndarray, inv_mass: np.ndarray, normals: np.ndarray, passes: int = 1) -> None:
         self._resolve_opposite_layers(pos, prev_pos, inv_mass, normals)
@@ -147,7 +148,7 @@ class SelfCollisionSystem:
             cnt = (np.bincount(ii, minlength=n) + np.bincount(jj, minlength=n)).astype(np.float64)
             inv_cnt = np.where(cnt > 0.0, 1.0 / np.maximum(cnt, 1.0), 0.0)
 
-            _scatter_avg(n, ii, jj, -(wi * pen)[:, None] * nrm, (wj * pen)[:, None] * nrm, self.delta, inv_cnt)
+            _scatter_pairs(n, ii, jj, -(wi * pen)[:, None] * nrm, (wj * pen)[:, None] * nrm, self.delta)
             pos += self.delta * inv_cnt[:, None]
 
             if self.friction > 0.0:
@@ -156,7 +157,7 @@ class SelfCollisionSystem:
                 if np.any(cl):
                     imp = (self.friction * vn[cl] / wsum[cl])[:, None] * nrm[cl]
                     ci, cj = ii[cl], jj[cl]
-                    _scatter_avg(n, ci, cj, wi[cl, None] * imp * inv_cnt[ci, None], -wj[cl, None] * imp * inv_cnt[cj, None], self.delta, inv_cnt)
+                    _scatter_pairs(n, ci, cj, wi[cl, None] * imp * inv_cnt[ci, None], -wj[cl, None] * imp * inv_cnt[cj, None], self.delta)
                     prev_pos -= self.delta
 
 

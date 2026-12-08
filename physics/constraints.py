@@ -17,15 +17,15 @@ class ConstraintSystem:
         self.grid_w = int(grid_w)
         self.grid_h = int(grid_h)
         idx = np.arange(self.grid_w * self.grid_h, dtype=np.int32).reshape(self.grid_h, self.grid_w)
-        cat = lambda pairs: (np.concatenate([p[0].ravel() for p in pairs]), np.concatenate([p[1].ravel() for p in pairs]))
+        specs = {
+            "structural": ([(idx[:, :-1], idx[:, 1:]), (idx[:-1, :], idx[1:, :])], float(stiff_struct)),
+            "shear": ([(idx[:-1, :-1], idx[1:, 1:]), (idx[:-1, 1:], idx[1:, :-1])], float(stiff_shear)),
+            "bend": ([(idx[:, :-2], idx[:, 2:]), (idx[:-2, :], idx[2:, :])], float(stiff_bend)),
+        }
         self._init_from_groups(
             self.grid_w * self.grid_h,
             rest_positions,
-            {
-                "structural": (*cat([(idx[:, :-1], idx[:, 1:]), (idx[:-1, :], idx[1:, :])]), float(stiff_struct)),
-                "shear": (*cat([(idx[:-1, :-1], idx[1:, 1:]), (idx[:-1, 1:], idx[1:, :-1])]), float(stiff_shear)),
-                "bend": (*cat([(idx[:, :-2], idx[:, 2:]), (idx[:-2, :], idx[2:, :])]), float(stiff_bend)),
-            },
+            {name: (np.concatenate([p[0].ravel() for p in pairs]), np.concatenate([p[1].ravel() for p in pairs]), k) for name, (pairs, k) in specs.items()},
         )
 
     @classmethod
@@ -85,7 +85,7 @@ class ConstraintSystem:
             err = (dist - crest) / np.maximum(dist, 1e-8)
             wa, wb = inv_mass[ca], inv_mass[cb]
             wsum = wa + wb
-            factor = np.where(wsum > 0.0, (err * cstiff) / np.where(wsum > 0.0, wsum, 1.0), 0.0)
+            factor = np.divide(err * cstiff, wsum, out=np.zeros_like(wsum), where=wsum > 0.0)
             corr_a = (wa * factor)[:, None] * d
             corr_b = -(wb * factor)[:, None] * d
             for ax in range(3):

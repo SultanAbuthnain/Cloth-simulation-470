@@ -129,26 +129,6 @@ class WardrobeController:
             cb = (lambda: self.picker.apply_drag(self.mannequin_shirt)) if self.picker.active_idx is not None else None
             self.mannequin_shirt.step(on_substep=cb)
 
-    def _intersect_plane(self, ray_o: np.ndarray, ray_d: np.ndarray):
-        ray_o, ray_d = np.asarray(ray_o, float), normalize(ray_d).astype(float)
-        denom = float(np.dot(ray_d, self._plane_n))
-        if abs(denom) < 1e-6:
-            return None
-        t = float(np.dot(self._plane_pt - ray_o, self._plane_n) / denom)
-        return ray_o + t * ray_d if t > 0.0 else None
-
-    def _pick_hanger(self, ray_o: np.ndarray, ray_d: np.ndarray) -> int | None:
-        ray_o, ray_d = np.asarray(ray_o, float), normalize(ray_d).astype(float)
-        best_i, best_t = None, float("inf")
-        for i, s in enumerate(self.shirts):
-            if not s.is_hung:
-                continue
-            anc = s.hanger_anchor()
-            t = float(np.dot(anc - ray_o, ray_d))
-            if t > 0.0 and np.linalg.norm(anc - (ray_o + t * ray_d)) <= 0.42 and t < best_t:
-                best_t, best_i = t, i
-        return best_i
-
     def on_press(self, ray_o: np.ndarray, ray_d: np.ndarray, plane_normal: np.ndarray, paused: bool) -> bool:
         self.cancel_drag()
         plane_n = normalize(plane_normal).astype(float)
@@ -161,14 +141,21 @@ class WardrobeController:
             self.picker.update_drag(self.mannequin_shirt, ray_o, ray_d, paused=paused)
             return True
 
-        hh = self._pick_hanger(ray_o, ray_d)
-        if hh is not None:
-            self.selected_shirt = self.drag_shirt_idx = hh
+        ro, rd = np.asarray(ray_o, float), normalize(ray_d).astype(float)
+        best_h, best_ht = None, float("inf")
+        for i, s in enumerate(self.shirts):
+            if not s.is_hung:
+                continue
+            anc = s.hanger_anchor()
+            t = float(np.dot(anc - ro, rd))
+            if t > 0.0 and np.linalg.norm(anc - (ro + t * rd)) <= 0.42 and t < best_ht:
+                best_ht, best_h = t, i
+        if best_h is not None:
+            self.selected_shirt = self.drag_shirt_idx = best_h
             self.drag_mode = "hanger"
-            self._plane_pt, self._plane_n = self.shirts[hh].hanger_pos.copy(), plane_n
+            self._plane_pt, self._plane_n = self.shirts[best_h].hanger_pos.copy(), plane_n
             return True
 
-        ro, rd = np.asarray(ray_o, float), normalize(ray_d).astype(float)
         best_s, best_p, best_t = None, None, float("inf")
         for i, s in enumerate(self.shirts):
             p = self.picker.pick(s, ro, rd)
@@ -176,7 +163,7 @@ class WardrobeController:
                 t = float(np.dot(s.pos[p] - ro, rd))
                 if t < best_t:
                     best_t, best_s, best_p = t, i, p
-        if best_s is None or best_p is None:
+        if best_s is None:
             return False
 
         shirt = self.shirts[best_s]
@@ -188,10 +175,10 @@ class WardrobeController:
             self.drag_mode = "carry" if not shirt.is_hung else "cloth"
             self.picker.begin_drag(shirt, best_p, plane_n)
             self.picker.update_drag(shirt, ro, rd, paused=paused)
-            self._update_snap(shirt)
+            self._update_snap()
         return True
 
-    def _update_snap(self, shirt: TShirtCloth) -> None:
+    def _update_snap(self) -> None:
         if self.drag_mode != "carry" or self.picker.active_idx is None:
             self.snap_x = None
             return
@@ -200,40 +187,47 @@ class WardrobeController:
         self.snap_x = float(np.clip(pt[0], -RACK_HANG_LIMIT_X, RACK_HANG_LIMIT_X)) if ok else None
 
     def on_drag(self, ray_o: np.ndarray, ray_d: np.ndarray, paused: bool) -> None:
-        if self.drag_mode is None or self.drag_shirt_idx is None:
+        if self.drag_mode is None:
             return
         if self.mode == "mannequin":
             self.picker.update_drag(self.mannequin_shirt, ray_o, ray_d, paused=paused)
             return
         shirt = self.shirts[self.drag_shirt_idx]
-        if self.drag_mode == "hanger":
-            target = self._intersect_plane(ray_o, ray_d)
-            if target is None:
-                return
-            target[1] = max(target[1], 0.40)
-            if np.hypot(target[1] - RACK_ROD_Y, target[2] - RACK_ROD_Z) <= 0.85 and abs(target[0]) <= RACK_HANG_LIMIT_X + 0.10:
-                cx = float(np.clip(target[0], -RACK_HANG_LIMIT_X, RACK_HANG_LIMIT_X))
-                shirt.set_hanger_pos(np.array([cx, RACK_ROD_Y, RACK_ROD_Z], dtype=np.float64))
-                self.snap_x = cx
-            else:
-                shirt.unhang()
-                gi = int(shirt._rack_pin_indices[len(shirt._rack_pin_indices) // 2])
-                self.drag_mode = "carry"
-                self.picker.begin_drag(shirt, gi, self._plane_n)
-                self.picker.drag_target = shirt.collisions.clamp_point(target)
-                self._update_snap(shirt)
-        else:
+        if self.drag_mode != "hanger":
             self.picker.update_drag(shirt, ray_o, ray_d, paused=paused)
-            self._update_snap(shirt)
+            self._update_snap()
+            return
+
+        ro, rd = np.asarray(ray_o, float), normalize(ray_d).astype(float)
+        denom = float(np.dot(rd, self._plane_n))
+        if abs(denom) < 1e-6:
+            return
+        t = float(np.dot(self._plane_pt - ro, self._plane_n) / denom)
+        if t <= 0.0:
+            return
+        target = ro + t * rd
+        target[1] = max(target[1], 0.40)
+        if np.hypot(target[1] - RACK_ROD_Y, target[2] - RACK_ROD_Z) <= 0.85 and abs(target[0]) <= RACK_HANG_LIMIT_X + 0.10:
+            cx = float(np.clip(target[0], -RACK_HANG_LIMIT_X, RACK_HANG_LIMIT_X))
+            shirt.set_hanger_pos(np.array([cx, RACK_ROD_Y, RACK_ROD_Z], dtype=np.float64))
+            self.snap_x = cx
+            return
+
+        shirt.unhang()
+        gi = int(shirt._rack_pin_indices[len(shirt._rack_pin_indices) // 2])
+        self.drag_mode = "carry"
+        self.picker.begin_drag(shirt, gi, self._plane_n)
+        self.picker.drag_target = shirt.collisions.clamp_point(target)
+        self._update_snap()
 
     def on_release(self) -> None:
-        if self.drag_mode is None or self.drag_shirt_idx is None:
+        if self.drag_mode is None:
             return
         if self.mode == "mannequin":
             self.picker.end_drag(self.mannequin_shirt)
         else:
             s = self.shirts[self.drag_shirt_idx]
-            if self.drag_mode in ("carry", "cloth"):
+            if self.drag_mode != "hanger":
                 self.picker.end_drag(s)
             if self.drag_mode == "carry" and self.snap_x is not None:
                 s.rehang(self.snap_x)

@@ -16,13 +16,6 @@ from rendering.studio_shader import DepthShadowPass, StudioLitProgram
 from rendering.textures import create_pattern_textures
 
 
-def _build_floor_grid(half_extent: float = 8.0, step: float = 1.0, y: float = 0.002) -> np.ndarray:
-    pts = []
-    for c in np.arange(-half_extent, half_extent + 1e-6, step):
-        pts += [(-half_extent, y, c), (half_extent, y, c), (c, y, -half_extent), (c, y, half_extent)]
-    return np.asarray(pts, dtype=np.float32)
-
-
 class SceneRenderer:
     def __init__(self, ctx: moderngl.Context, sim) -> None:
         self.ctx, self.sim = ctx, sim
@@ -38,7 +31,8 @@ class SceneRenderer:
         self.sphere_mesh = self.lit.mesh(make_sphere(r=sim.sphere_radius, nlat=28, nlon=56))
         self.floor_mesh = self.lit.mesh(make_plane(sx=8.0, sz=8.0))
         self.marker_mesh = self.lit.mesh(make_sphere(r=1.0, nlat=12, nlon=24))
-        self.grid_lines = self.flat.lines(_build_floor_grid(8.0, 1.0, 0.002))
+        grid_pts = [pt for c in np.arange(-8.0, 8.0 + 1e-6, 1.0) for pt in ((-8.0, 0.002, c), (8.0, 0.002, c), (c, 0.002, -8.0), (c, 0.002, 8.0))]
+        self.grid_lines = self.flat.lines(np.asarray(grid_pts, dtype=np.float32))
         self.bar_lines = self.flat.lines(np.vstack([sim.pos[0], sim.pos[sim.grid_w - 1]]).astype(np.float32))
         self._ident, self._floor_model, self._sphere_model = np.eye(4), translate(0.0, sim.floor_y, 0.0), translate(*sim.sphere_center)
 

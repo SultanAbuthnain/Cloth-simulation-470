@@ -6,6 +6,8 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 TORSO_X_SCALE = (1.32 * 0.5) / 0.74
+_DISPLAY_FONTS = ("impact.ttf", "ARIALNB.TTF", "arialbd.ttf")
+_BODY_FONTS = ("arialbd.ttf", "bahnschrift.ttf", "arial.ttf")
 
 
 def _load_font(candidates: tuple[str, ...], size: int):
@@ -80,10 +82,10 @@ def _tilted_ellipse(uu: np.ndarray, vv: np.ndarray, cx: float, cy: float, rx: fl
     return 1.0 - _smoothstep(half_t * 0.72, half_t * 1.18, np.abs(f - 1.0) / np.maximum(grad, 1e-6))
 
 
-def _build_pattern_mask(key: str, size: int = 1024) -> np.ndarray:
+def _build_pattern_mask(key: str, size: int = 1024, weave: np.ndarray | None = None) -> np.ndarray:
     lin = np.linspace(0.0, 1.0, size, dtype=np.float32)
     vv, uu = np.meshgrid(lin, lin, indexing="ij")
-    weave = _cotton_weave(size=size)
+    weave = _cotton_weave(size=size) if weave is None else weave
     g_mask = np.zeros_like(uu)
 
     if key == "atelier":
@@ -94,9 +96,9 @@ def _build_pattern_mask(key: str, size: int = 1024) -> np.ndarray:
         d.rectangle([x0, y0, x1, y1], outline=245, width=lw)
         d.line([(x0, int(size * 0.278)), (x1, int(size * 0.278))], fill=235, width=max(1, lw - 1))
         d.line([(x0, int(size * 0.655)), (x1, int(size * 0.655))], fill=235, width=max(1, lw - 1))
-        f_title = _load_font(("impact.ttf", "ARIALNB.TTF", "arialbd.ttf"), int(size * 0.058))
-        f_sub = _load_font(("arialbd.ttf", "bahnschrift.ttf", "arial.ttf"), int(size * 0.022))
-        f_mic = _load_font(("arialbd.ttf", "bahnschrift.ttf", "arial.ttf"), int(size * 0.0135))
+        f_title = _load_font(_DISPLAY_FONTS, int(size * 0.058))
+        f_sub = _load_font(_BODY_FONTS, int(size * 0.022))
+        f_mic = _load_font(_BODY_FONTS, int(size * 0.0135))
         _center_text(d, cx, size * 0.256, "ATELIER // STUDIO EDITION", f_mic, 220)
         _center_text(d, cx, size * 0.352, "ATELIER", f_title, 255, stroke=1)
         gy, ry = size * 0.482, size * 0.072
@@ -116,9 +118,9 @@ def _build_pattern_mask(key: str, size: int = 1024) -> np.ndarray:
         img_r = Image.new("L", (size, size), 0)
         d = ImageDraw.Draw(img_r)
         cx, x0, x1, lw = size * 0.50, int(size * 0.355), int(size * 0.645), max(2, int(size * 0.0024))
-        f_mic = _load_font(("arialbd.ttf", "bahnschrift.ttf", "arial.ttf"), int(size * 0.0135))
-        f_club = _load_font(("impact.ttf", "ARIALNB.TTF", "arialbd.ttf"), int(size * 0.050))
-        f_num = _load_font(("impact.ttf", "ARIALNB.TTF", "arialbd.ttf"), int(size * 0.100))
+        f_mic = _load_font(_BODY_FONTS, int(size * 0.0135))
+        f_club = _load_font(_DISPLAY_FONTS, int(size * 0.050))
+        f_num = _load_font(_DISPLAY_FONTS, int(size * 0.100))
         d.line([(x0, int(size * 0.255)), (x1, int(size * 0.255))], fill=225, width=lw)
         _center_text(d, cx, size * 0.240, "ARCHIVAL DIVISION // SERIES 01", f_mic, 225)
         _center_text(d, cx, size * 0.328, "RACE CLUB", f_club, 255, stroke=1)
@@ -134,8 +136,8 @@ def _build_pattern_mask(key: str, size: int = 1024) -> np.ndarray:
         dr, dg = ImageDraw.Draw(img_r), ImageDraw.Draw(img_g)
         lx, bw = size * 0.600, size * 0.048
         dg.rectangle([lx - bw * 0.6, size * 0.264, lx + bw * 0.6, size * 0.273], fill=250)
-        _center_text(dr, lx, size * 0.298, "ARCHIVE", _load_font(("impact.ttf", "ARIALNB.TTF", "arialbd.ttf"), int(size * 0.027)), 255)
-        _center_text(dr, lx, size * 0.326, "EDITION 03", _load_font(("arialbd.ttf", "bahnschrift.ttf", "arial.ttf"), int(size * 0.0125)), 240)
+        _center_text(dr, lx, size * 0.298, "ARCHIVE", _load_font(_DISPLAY_FONTS, int(size * 0.027)), 255)
+        _center_text(dr, lx, size * 0.326, "EDITION 03", _load_font(_BODY_FONTS, int(size * 0.0125)), 240)
         r_mask, g_mask = np.asarray(img_r, dtype=np.float32) / 255.0, np.asarray(img_g, dtype=np.float32) / 255.0
         wash = 0.58 * _smoothstep(0.25, 0.85, _fbm_noise(size, 53, ((4, 1.0), (9, 0.7), (18, 0.45), (36, 0.2))))
 
@@ -145,13 +147,11 @@ def _build_pattern_mask(key: str, size: int = 1024) -> np.ndarray:
         g_mask = np.maximum(_band(cuff_d, 0.062, 0.078, 0.003) * (1.0 - is_t), np.maximum(_band(vv, 0.215, 0.228, 0.003), _band(vv, 0.705, 0.718, 0.003)) * is_t)
         wash = 0.18 * _fbm_noise(size, 71, ((6, 1.0), (14, 0.5)))
 
-    elif key == "colorblock":
+    else:
         is_t, cuff_d = _band(uu, 0.245, 0.755, 0.006), np.minimum(uu, 1.0 - uu)
         r_mask = np.maximum(1.0 - is_t, (1.0 - _smoothstep(0.275, 0.288, vv)) * is_t)
         g_mask = np.maximum(_band(vv, 0.288, 0.312, 0.004) * is_t, _band(cuff_d, 0.014, 0.045, 0.004) * (1.0 - is_t))
         wash = 0.16 * _fbm_noise(size, 89, ((5, 1.0), (12, 0.5)))
-    else:
-        raise ValueError(f"Unknown pattern key: {key!r}")
 
     return np.stack([
         np.clip(r_mask * 255.0 + 0.5, 0, 255),
@@ -163,9 +163,10 @@ def _build_pattern_mask(key: str, size: int = 1024) -> np.ndarray:
 
 def create_pattern_textures(ctx: moderngl.Context, size: int = 1024) -> dict[str, moderngl.Texture]:
     textures = {}
+    weave = _cotton_weave(size=size)
     max_aniso = float(getattr(ctx, "max_anisotropy", 1.0))
     for key in ("atelier", "race_club", "archive", "breton_stripe", "colorblock"):
-        tex = ctx.texture((size, size), 4, np.ascontiguousarray(_build_pattern_mask(key, size=size)).tobytes())
+        tex = ctx.texture((size, size), 4, np.ascontiguousarray(_build_pattern_mask(key, size=size, weave=weave)).tobytes())
         tex.repeat_x = tex.repeat_y = False
         tex.build_mipmaps()
         tex.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
